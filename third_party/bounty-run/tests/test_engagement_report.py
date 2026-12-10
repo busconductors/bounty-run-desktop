@@ -73,8 +73,80 @@ def test_exec_summary_and_scope_and_appendix():
     assert "r&lt;1&gt;" in ap and "<div>raw</div>" in ap
 
 
+def test_exec_summary_uses_ai_paragraphs_and_label():
+    s = er.render_exec_summary({"high": 1}, [{"title": "H"}],
+                               ai_paragraphs=["Para <one>", "Para two"], ai_label="AI suggestion")
+    assert "Para &lt;one&gt;" in s and "Para two" in s
+    assert "AI suggestion" in s
+    assert "across the in-scope assets" not in s
+    assert "<li>H</li>" in s
+
+
+def test_exec_summary_without_ai_unchanged():
+    assert er.render_exec_summary({"high": 1}, []) == er.render_exec_summary(
+        {"high": 1}, [], ai_paragraphs=None, ai_label=None)
+    assert "AI suggestion" not in er.render_exec_summary({"high": 1}, [])
+
+
+def test_finding_ai_fields_labelled_and_escaped():
+    nar = {"description": "d", "impact": "<script>alert(1)</script>", "remediation": "fix",
+           "ai": ["impact"], "ai_label": "AI suggestion"}
+    html = er.render_finding({"name": "n", "severity": "high"}, nar, [])
+    assert "&lt;script&gt;" in html and "<script>" not in html
+    assert html.count("AI suggestion") == 1  # only the overlaid field is labelled
+    plain = er.render_finding({"name": "n", "severity": "high"},
+                              {"description": "d", "impact": "i"}, [])
+    assert "AI suggestion" not in plain
+
+
 def test_render_document_is_self_contained():
     doc = er.render_document(title="T <1>", body="<p>hi</p>")
     assert doc.startswith("<!doctype html>") and "<p>hi</p>" in doc
     assert "T &lt;1&gt;" in doc
     assert "http://" not in doc and "https://" not in doc
+
+
+def test_cluster_card_lists_assets_and_links_to_finding_cards():
+    cluster = {"cluster_id": "c" * 40, "template": "t", "category": "nuclei",
+               "title": "Bad <thing>", "fps": ["aaa", "bbb"], "hosts": ["a.com", "b.com"]}
+    members = {
+        "aaa": {"severity": "low", "url": "https://a.com/<x>", "host": "a.com"},
+        "bbb": {"severity": "high", "url": "https://b.com/", "host": "b.com"},
+    }
+    html = er.render_cluster(cluster, members)
+    assert "2 affected assets" in html
+    assert "Bad &lt;thing&gt;" in html and "https://a.com/&lt;x&gt;" in html
+    assert 'href="#f-aaa"' in html and 'href="#f-bbb"' in html
+    assert 'class="card cluster sev-high"' in html  # worst member wins
+
+
+def test_finding_card_anchor():
+    finding = {"name": "n", "severity": "high"}
+    assert 'id="f-abc123"' in er.render_finding(finding, {}, [], anchor="f-abc123")
+    assert " id=" not in er.render_finding(finding, {}, [])
+
+
+def _summary_html(tmp_path, findings):
+    from runner import dashboard
+
+    return dashboard.write_run_summary(
+        tmp_path, "a.com", findings, [], None, run_time=None, subdomains=2,
+        live_hosts=2, cloudflare=False).read_text()
+
+
+def test_summary_html_groups_clusters_and_keeps_finding_cards(tmp_path):
+    findings = [{"template": "t", "host": h, "url": f"https://{h}/x", "severity": "high",
+                 "name": "Shared bug"} for h in ("a.com", "b.com")]
+    html = _summary_html(tmp_path, findings)
+    assert html.count("2 affected assets") == 1
+    targets = re.findall(r'href="#(f-[0-9a-f]{12})"', html)
+    assert len(targets) == 2
+    for anchor in targets:
+        assert html.count(f'id="{anchor}"') == 1
+    assert html.index("2 affected assets") < html.index(f'id="{targets[0]}"')
+
+
+def test_summary_html_has_no_cluster_card_for_single_host(tmp_path):
+    findings = [{"template": "t", "host": "a.com", "url": "https://a.com/x",
+                 "severity": "high", "name": "Solo"}]
+    assert "affected asset" not in _summary_html(tmp_path, findings)

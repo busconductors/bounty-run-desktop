@@ -11,6 +11,7 @@ real database).
 """
 
 import argparse
+import json
 import sqlite3
 import sys
 from datetime import datetime
@@ -54,6 +55,35 @@ CREATE TABLE IF NOT EXISTS findings (
 );
 """
 
+#: Current schema version (``PRAGMA user_version``).
+SCHEMA_VERSION = 1
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Apply pending ``user_version`` migrations in order."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < 1:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(findings)")}
+        for name, ddl in (
+            ("fingerprint", "TEXT"),
+            ("first_seen", "TEXT"),
+            ("last_seen", "TEXT"),
+            ("seen_count", "INTEGER DEFAULT 1"),
+        ):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE findings ADD COLUMN {name} {ddl}")
+        conn.execute(
+            "UPDATE findings SET first_seen = COALESCE(first_seen, created), "
+            "last_seen = COALESCE(last_seen, created), "
+            "seen_count = COALESCE(seen_count, 1)"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_findings_target_fp "
+            "ON findings (target_id, fingerprint) WHERE fingerprint IS NOT NULL"
+        )
+        conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+
 
 def _now() -> str:
     """ISO timestamp for `created` columns."""
@@ -70,7 +100,7 @@ def get_db(path=None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(p))
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
-    conn.commit()
+    _migrate(conn)
     return conn
 
 
@@ -109,7 +139,7 @@ def add_target(domain, program="", scope="") -> int:
 
 
 def add_finding(target, title, severity, url, template="", status="new",
-                bounty: float = 0, notes=""):
+                bounty: float = 0, notes="", fingerprint=None):
     """Record a finding against ``target`` (domain); auto-creates the target row.
 
     Returns the new finding id.
@@ -117,13 +147,61 @@ def add_finding(target, title, severity, url, template="", status="new",
     conn = get_db()
     try:
         tid = _resolve_target_id(conn, target)
+        now = _now()
         cur = conn.execute(
             "INSERT INTO findings (target_id, title, severity, url, template, "
-            "status, bounty, notes, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (tid, title, severity, url, template, status, bounty, notes, _now()),
+            "status, bounty, notes, created, fingerprint, first_seen, last_seen, "
+            "seen_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            (tid, title, severity, url, template, status, bounty, notes, now,
+             fingerprint, now, now),
         )
         conn.commit()
         return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def upsert_finding(target, fingerprint, title, severity, url, template="") -> bool:
+    """Record a finding keyed on ``(target, fingerprint)``.
+
+    A new fingerprint inserts a row; a known one only bumps ``last_seen`` and
+    ``seen_count`` (``status``/``bounty``/``notes`` are never touched).
+    A legacy row (NULL fingerprint) for the same target/template/url is adopted
+    instead of duplicated.  Returns True when a new row was inserted.
+    """
+    conn = get_db()
+    try:
+        tid = _resolve_target_id(conn, target)
+        existed = conn.execute(
+            "SELECT 1 FROM findings WHERE target_id = ? AND fingerprint = ?",
+            (tid, fingerprint),
+        ).fetchone() is not None
+        now = _now()
+        if not existed:
+            legacy = conn.execute(
+                "SELECT id FROM findings WHERE target_id = ? AND fingerprint IS NULL "
+                "AND template = ? AND url = ? ORDER BY id LIMIT 1",
+                (tid, template, url),
+            ).fetchone()
+            if legacy:
+                conn.execute(
+                    "UPDATE findings SET fingerprint = ?, last_seen = ?, "
+                    "seen_count = COALESCE(seen_count, 1) + 1 WHERE id = ?",
+                    (fingerprint, now, legacy["id"]),
+                )
+                conn.commit()
+                return False
+        conn.execute(
+            "INSERT INTO findings (target_id, title, severity, url, template, "
+            "created, fingerprint, first_seen, last_seen, seen_count) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1) "
+            "ON CONFLICT(target_id, fingerprint) WHERE fingerprint IS NOT NULL "
+            "DO UPDATE SET last_seen = excluded.last_seen, "
+            "seen_count = seen_count + 1",
+            (tid, title, severity, url, template, now, fingerprint, now, now),
+        )
+        conn.commit()
+        return not existed
     finally:
         conn.close()
 
@@ -153,6 +231,20 @@ def list_findings(target=None, status=None) -> list[dict]:
 
 
 _UPDATEABLE = {"title", "severity", "url", "template", "status", "bounty", "notes"}
+
+
+def find_finding_id(fingerprint, target) -> int | None:
+    """Id of the finding with ``fingerprint`` under target domain ``target``."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT f.id FROM findings f JOIN targets t ON t.id = f.target_id "
+            "WHERE t.domain = ? AND f.fingerprint = ?",
+            (target, fingerprint),
+        ).fetchone()
+        return row["id"] if row else None
+    finally:
+        conn.close()
 
 
 def update_finding(fid, **fields) -> bool:
@@ -252,9 +344,12 @@ def build_parser() -> argparse.ArgumentParser:
     ls = sub.add_parser("list", help="list findings")
     ls.add_argument("--target", help="filter by target domain")
     ls.add_argument("--status", choices=CANONICAL_STATUSES, help="filter by status")
+    ls.add_argument("--json", action="store_true", help="emit findings as a JSON array")
 
     up = sub.add_parser("update", help="update a finding")
-    up.add_argument("id", type=int, help="finding id")
+    up.add_argument("id", type=int, nargs="?", help="finding id")
+    up.add_argument("--fp", help="finding fingerprint (use with --target instead of id)")
+    up.add_argument("--target", help="target domain (required with --fp)")
     up.add_argument("--status", choices=CANONICAL_STATUSES)
     up.add_argument("--bounty", type=float)
     up.add_argument("--notes")
@@ -264,7 +359,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     cmd = args.command
 
     if cmd == "add-target":
@@ -279,12 +375,26 @@ def main(argv=None) -> int:
         print(f"finding #{fid} added for {args.target}")
     elif cmd == "list":
         rows = list_findings(target=args.target, status=args.status)
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return 0
         if not rows:
             print("no findings")
         for r in rows:
             print(f"#{r['id']} [{r['status']}] {r['title']} — "
                   f"{r['domain']} (${r['bounty']:g})")
     elif cmd == "update":
+        if args.id is None and not (args.fp and args.target):
+            parser.error("update needs a finding id, or --fp together with --target")
+        if args.id is not None and args.fp:
+            parser.error("give either a finding id or --fp/--target, not both")
+        fid = args.id
+        if fid is None:
+            fid = find_finding_id(args.fp, args.target)
+            if fid is None:
+                print(f"error: no finding with fingerprint {args.fp} "
+                      f"for target {args.target}", file=sys.stderr)
+                return 1
         fields = {}
         if args.status is not None:
             fields["status"] = args.status
@@ -292,10 +402,10 @@ def main(argv=None) -> int:
             fields["bounty"] = args.bounty
         if args.notes is not None:
             fields["notes"] = args.notes
-        if update_finding(args.id, **fields):
-            print(f"updated #{args.id}")
+        if update_finding(fid, **fields):
+            print(f"updated #{fid}")
         else:
-            print(f"error: no finding with id #{args.id}", file=sys.stderr)
+            print(f"error: no finding with id #{fid}", file=sys.stderr)
             return 1
     elif cmd == "stats":
         s = stats()
