@@ -24,6 +24,7 @@ import (
 	"github.com/busconductors/bounty-run-desktop/internal/findings"
 	"github.com/busconductors/bounty-run-desktop/internal/reports"
 	"github.com/busconductors/bounty-run-desktop/internal/runs"
+	"github.com/busconductors/bounty-run-desktop/internal/settings"
 	"github.com/busconductors/bounty-run-desktop/internal/version"
 	"github.com/busconductors/bounty-run/core/runstore"
 )
@@ -257,19 +258,43 @@ func (r *Runs) ServiceShutdown() error {
 	return nil
 }
 
+// Settings serves the Settings screen.
+type Settings struct {
+	store *settings.Store
+}
+
+// Get returns the current settings.
+func (s *Settings) Get() settings.Settings { return s.store.Get() }
+
+// Defaults returns the built-in defaults, for "restore defaults" previews.
+func (s *Settings) Defaults() settings.Settings { return settings.Defaults() }
+
+// Save validates and persists v, returning the normalized value. Invalid
+// fields come back as a "validation" ErrorInfo with Fields set.
+func (s *Settings) Save(v settings.Settings) (settings.Settings, error) { return s.store.Save(v) }
+
+// Reset restores and persists the defaults.
+func (s *Settings) Reset() (settings.Settings, error) { return s.store.Reset() }
+
 // ErrorInfo is the cause the frontend receives with a failed call. Kind is
 // "launch" (the engine never started; Tail is its sanitized engine.log tail
-// and Dir the kept run dir), "cap" (too many active runs) or "error".
+// and Dir the kept run dir), "cap" (too many active runs), "validation"
+// (Fields maps JSON paths such as "launch.Proxy" to messages) or "error".
 type ErrorInfo struct {
 	Kind    string `json:"kind"`
 	Message string `json:"message"`
 	Tail    string `json:"tail,omitempty"`
 	Dir     string `json:"dir,omitempty"`
+
+	Fields map[string]string `json:"fields,omitempty"`
 }
 
 func errorInfo(err error) ErrorInfo {
 	var le *runs.LaunchError
+	var ve *settings.ValidationError
 	switch {
+	case errors.As(err, &ve):
+		return ErrorInfo{Kind: "validation", Message: ve.Error(), Fields: ve.Fields}
 	case errors.As(err, &le):
 		msg := "engine exited before starting"
 		if le.Outcome != "" {
@@ -292,7 +317,7 @@ func marshalError(err error) []byte {
 }
 
 // Bind returns the services to register with the application.
-func Bind(svc *runs.Service, cat *catalog.Catalog) []application.Service {
+func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store) []application.Service {
 	opts := application.ServiceOptions{MarshalError: marshalError}
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc}, opts),
@@ -300,5 +325,6 @@ func Bind(svc *runs.Service, cat *catalog.Catalog) []application.Service {
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS}, opts),
 		application.NewServiceWithOptions(&Doctor{svc: doctor.New(cat)}, opts),
+		application.NewServiceWithOptions(&Settings{store: store}, opts),
 	}
 }

@@ -50,3 +50,11 @@ export const reportsApi = Object.freeze({
   openExternal: (dir, name) => call('Reports.OpenExternal', dir, name),
   exportPDF: (dir, theme) => call('Reports.ExportPDF', dir, theme),
 });
+
+// The Settings screen's backend: persisted launch defaults and app preferences.
+export const settingsApi = Object.freeze({
+  get: () => call('Settings.Get'),
+  defaults: () => call('Settings.Defaults'),
+  save: (s) => call('Settings.Save', s),
+  reset: () => call('Settings.Reset'),
+});

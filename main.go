@@ -13,6 +13,7 @@ import (
 	"github.com/busconductors/bounty-run-desktop/internal/bridge/shell"
 	"github.com/busconductors/bounty-run-desktop/internal/catalog"
 	"github.com/busconductors/bounty-run-desktop/internal/runs"
+	"github.com/busconductors/bounty-run-desktop/internal/settings"
 )
 
 func main() {
@@ -24,13 +25,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// A settings problem is never fatal: the store holds defaults and the app
+	// runs on. With no config dir the store is in-memory and Save fails.
+	path, err := settings.DefaultPath()
+	if err != nil {
+		log.Printf("settings: %v", err)
+		path = ""
+	}
+	store, err := settings.Open(path)
+	if err != nil {
+		log.Printf("settings: %v", err)
+	}
 	app := shell.New(assets, root)
 	svc, err := runs.New(runs.Config{Root: root, Emitter: app.Emitter()})
 	if err != nil {
 		log.Fatal(err)
 	}
 	// The services' shutdown hook detaches runs; engines keep running.
-	app.Register(services.Bind(svc, catalog.New(catalog.Config{Root: svc.Root()}))...)
+	app.Register(services.Bind(svc, catalog.New(catalog.Config{Root: svc.Root()}), store)...)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

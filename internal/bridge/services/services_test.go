@@ -13,6 +13,7 @@ import (
 
 	"github.com/busconductors/bounty-run-desktop/internal/catalog"
 	"github.com/busconductors/bounty-run-desktop/internal/runs"
+	"github.com/busconductors/bounty-run-desktop/internal/settings"
 	"github.com/busconductors/bounty-run/core/engine"
 )
 
@@ -27,7 +28,7 @@ func TestFrontendCallsExist(t *testing.T) {
 	if pkg == nil || string(pkg[1]) != reflect.TypeFor[Launch]().PkgPath() {
 		t.Fatalf("api.js PKG = %q, want %q", pkg, reflect.TypeFor[Launch]().PkgPath())
 	}
-	types := map[string]reflect.Type{"Launch": reflect.TypeFor[*Launch](), "Runs": reflect.TypeFor[*Runs](), "Doctor": reflect.TypeFor[*Doctor](), "Findings": reflect.TypeFor[*Findings](), "Reports": reflect.TypeFor[*Reports]()}
+	types := map[string]reflect.Type{"Launch": reflect.TypeFor[*Launch](), "Runs": reflect.TypeFor[*Runs](), "Doctor": reflect.TypeFor[*Doctor](), "Findings": reflect.TypeFor[*Findings](), "Reports": reflect.TypeFor[*Reports](), "Settings": reflect.TypeFor[*Settings]()}
 	calls := regexp.MustCompile(`call\('(\w+)\.(\w+)'`).FindAllSubmatch(src, -1)
 	if len(calls) < 10 {
 		t.Fatalf("found only %d calls in api.js", len(calls))
@@ -78,6 +79,8 @@ func TestMarshalErrorKinds(t *testing.T) {
 		{fmt.Errorf("start: %w", &runs.LaunchError{Tail: "t", Outcome: "stopped", Err: engine.ErrNoStart}),
 			ErrorInfo{Kind: "launch", Message: "engine did not start in time — stopped", Tail: "t"}},
 		{runs.ErrCapReached, ErrorInfo{Kind: "cap", Message: runs.ErrCapReached.Error()}},
+		{fmt.Errorf("save: %w", &settings.ValidationError{Fields: map[string]string{"launch.Proxy": "bad"}}),
+			ErrorInfo{Kind: "validation", Message: "invalid settings: launch.Proxy: bad", Fields: map[string]string{"launch.Proxy": "bad"}}},
 		{errors.New("invalid target"), ErrorInfo{Kind: "error", Message: "invalid target"}},
 	}
 	for _, c := range cases {
@@ -85,7 +88,7 @@ func TestMarshalErrorKinds(t *testing.T) {
 		if err := json.Unmarshal(marshalError(c.err), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got != c.want {
+		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("marshalError(%v) = %+v, want %+v", c.err, got, c.want)
 		}
 	}
@@ -255,5 +258,41 @@ func TestOpenExternalAllowsPDFRejectsOther(t *testing.T) {
 	}
 	if err := r.OpenExternal(run, "findings.json"); err == nil {
 		t.Error("findings.json opened")
+	}
+}
+
+func TestSettingsServiceSaveGet(t *testing.T) {
+	store, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Settings{store: store}
+	if got := svc.Get(); got.Launch.Intensity != "intrusive" {
+		t.Fatalf("Get = %+v", got)
+	}
+	if !reflect.DeepEqual(svc.Defaults(), settings.Defaults()) {
+		t.Error("Defaults differ")
+	}
+	s := svc.Get()
+	s.Launch.Threads = 6
+	saved, err := svc.Save(s)
+	if err != nil || saved.Launch.Threads != 6 || svc.Get().Launch.Threads != 6 {
+		t.Fatalf("Save = %+v, %v", saved, err)
+	}
+
+	s.Launch.Proxy = "http://u:p@127.0.0.1:1"
+	_, err = svc.Save(s)
+	var info ErrorInfo
+	if jerr := json.Unmarshal(marshalError(err), &info); jerr != nil {
+		t.Fatal(jerr)
+	}
+	if info.Kind != "validation" || info.Fields["launch.Proxy"] == "" {
+		t.Fatalf("info = %+v", info)
+	}
+	if svc.Get().Launch.Proxy != "" {
+		t.Error("rejected save changed state")
+	}
+	if r, err := svc.Reset(); err != nil || r.Launch.Threads != 0 {
+		t.Fatalf("Reset = %+v, %v", r, err)
 	}
 }
