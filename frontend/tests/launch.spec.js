@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import LaunchForm from '../src/lib/launch/LaunchForm.svelte';
 import StageGrid from '../src/lib/launch/StageGrid.svelte';
-import { buildRequest, classifyTarget, createForm, localErrors, normalizeTarget, parseRate } from '../src/lib/launch/model.svelte.js';
+import { applyDefaults, buildRequest, classifyTarget, createForm, parseRetries, toggleSeverity, localErrors, normalizeTarget, parseRate } from '../src/lib/launch/model.svelte.js';
 
 // Shapes match the Go catalog's JSON (desktop/internal/catalog).
 const STAGES = [
@@ -307,5 +307,112 @@ describe('soft tool gate', () => {
     expect(onopendoctor).toHaveBeenCalled();
     await fireEvent.click(within(gate).getByRole('button', { name: /proceed anyway/i }));
     await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
+  });
+});
+
+const SAVED_LAUNCH = {
+  Preset: 'deep', Intensity: 'active', Proxy: 'http://127.0.0.1:8080', UserAgent: 'ua/1', RateLimit: 2.5,
+  Threads: 10, Timeout: 20, Wordlist: '/w.txt', Resolvers: '/r.txt', DNSRate: 300, MaxHosts: 50,
+  NucleiSeverity: 'high,critical', NucleiC: 5, NucleiTimeout: 9, MaxParamURLs: 100, Retries: 0,
+  EvidenceMaxBody: 4096, NoTrack: true, PreparedBy: 'Me', Team: 'Red',
+};
+
+describe('launch defaults', () => {
+  test('createForm(undefined) is the built-in defaults', () => {
+    const f = createForm(undefined);
+    expect(f).toMatchObject({
+      target: '', preset: 'standard', intensity: 'intrusive', enabled: [], proxy: '', rateLimit: '', timeout: '', threads: '',
+      wordlist: '', resolvers: '', dnsRate: '', maxHosts: '', nucleiSeverity: '', nucleiC: '', nucleiTimeout: '',
+      maxParamURLs: '', retries: '', evidenceMaxBody: '', noTrack: false, team: '', refreshIPIntel: false, preparedBy: '',
+    });
+    const o = buildRequest({ ...f, target: 'a.com' }).options;
+    expect(o.Retries).toBeNull();
+    expect(o.Intensity).toBe('intrusive');
+  });
+
+  test('createForm(defaults) seeds the form', () => {
+    const f = createForm(SAVED_LAUNCH);
+    expect(f).toMatchObject({
+      preset: 'deep', intensity: 'active', proxy: 'http://127.0.0.1:8080', userAgent: 'ua/1', rateLimit: '2.5',
+      threads: '10', timeout: '20', wordlist: '/w.txt', dnsRate: '300', retries: '0', noTrack: true, team: 'Red', preparedBy: 'Me',
+    });
+    expect(createForm({ ...SAVED_LAUNCH, Threads: 0, Retries: null })).toMatchObject({ threads: '', retries: '' });
+  });
+
+  test('buildRequest emits the new keys; Retries null vs 0', () => {
+    const f = createForm(SAVED_LAUNCH);
+    f.target = 'a.com';
+    f.enabled = ['subs'];
+    f.refreshIPIntel = true;
+    expect(buildRequest(f).options).toMatchObject({
+      Wordlist: '/w.txt', Resolvers: '/r.txt', DNSRate: 300, MaxHosts: 50, NucleiSeverity: 'high,critical', NucleiC: 5,
+      NucleiTimeout: 9, MaxParamURLs: 100, Retries: 0, EvidenceMaxBody: 4096, NoTrack: true, Team: 'Red', RefreshIPIntel: true,
+    });
+    f.retries = '';
+    expect(buildRequest(f).options.Retries).toBeNull();
+  });
+
+  test('new numeric fields are validated', () => {
+    const f = createForm();
+    f.target = 'a.com';
+    f.enabled = ['subs'];
+    expect(localErrors(f)).toEqual({});
+    f.maxHosts = '-1';
+    f.dnsRate = 'abc';
+    f.retries = '101';
+    expect(Object.keys(localErrors(f)).sort()).toEqual(['dnsRate', 'maxHosts', 'retries']);
+    expect(parseRetries('0')).toEqual({ value: 0, error: '' });
+    expect(parseRetries('1.5').error).not.toBe('');
+    expect(toggleSeverity('critical', 'low', true)).toBe('low,critical');
+    expect(toggleSeverity('low,critical', 'low', false)).toBe('critical');
+  });
+
+  test('applyDefaults keeps target, stages, headers, scope and engagement', () => {
+    const f = createForm();
+    f.target = 'a.com';
+    f.enabled = ['subs'];
+    f.headers = 'A: 1';
+    f.client = 'Acme';
+    f.threads = '99';
+    applyDefaults(f, SAVED_LAUNCH);
+    expect(f).toMatchObject({ target: 'a.com', enabled: ['subs'], headers: 'A: 1', client: 'Acme', threads: '10', preset: 'deep' });
+  });
+
+  test('Reset to my defaults restores fields and re-applies the preset stages', async () => {
+    const defaults = { ...SAVED_LAUNCH, Preset: 'quick', Threads: 7 };
+    const form = createForm(defaults);
+    await renderForm(fakeApi(), { form, defaults });
+    expect(stageBox('nmap').checked).toBe(false);
+    await fireEvent.click(screen.getByRole('radio', { name: /standard/i }));
+    expect(stageBox('nmap').checked).toBe(true);
+    await fireEvent.click(screen.getByText(/advanced flags/i));
+    await fireEvent.input(screen.getByLabelText('Threads'), { target: { value: '99' } });
+    await fireEvent.input(screen.getByLabelText('Target'), { target: { value: 'keep.com' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset to my defaults' }));
+    expect(screen.getByLabelText('Threads').value).toBe('7');
+    expect(screen.getByLabelText('Target').value).toBe('keep.com');
+    await waitFor(() => expect(stageBox('nmap').checked).toBe(false));
+  });
+
+  test('no Reset button without loaded settings', async () => {
+    await renderForm();
+    expect(screen.queryByRole('button', { name: 'Reset to my defaults' })).toBeNull();
+  });
+
+  test('new advanced fields reach the preview request', async () => {
+    const api = await renderForm();
+    await fireEvent.input(screen.getByLabelText('Target'), { target: { value: 'a.com' } });
+    await fireEvent.click(screen.getByText(/advanced flags/i));
+    await fireEvent.input(screen.getByLabelText('Wordlist'), { target: { value: '/w.txt' } });
+    await fireEvent.input(screen.getByLabelText('Retries'), { target: { value: '0' } });
+    await fireEvent.input(screen.getByLabelText('DNS rate'), { target: { value: '300' } });
+    await fireEvent.click(screen.getByLabelText('Severity high'));
+    await fireEvent.click(screen.getByLabelText('Severity critical'));
+    await fireEvent.input(screen.getByLabelText('Team'), { target: { value: 'Red' } });
+    await fireEvent.click(screen.getByRole('switch', { name: 'Refresh IP-intel feeds this run' }));
+    await waitFor(() => {
+      const o = api.preview.mock.lastCall[0].options;
+      expect(o).toMatchObject({ Wordlist: '/w.txt', Retries: 0, DNSRate: 300, NucleiSeverity: 'high,critical', Team: 'Red', RefreshIPIntel: true });
+    });
   });
 });

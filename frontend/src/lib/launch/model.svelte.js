@@ -87,24 +87,67 @@ export function parseCount(text, label) {
   return n > 0 ? { value: n, error: '' } : { value: 0, error: `${label} must be a positive whole number.` };
 }
 
-export function createForm() {
+export const SEVERITIES = Object.freeze(['info', 'low', 'medium', 'high', 'critical']);
+
+// CSV of nuclei severities with one toggled, in canonical order, deduped.
+export function toggleSeverity(csv, severity, on) {
+  const set = new Set(String(csv ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+  if (on) set.add(severity);
+  else set.delete(severity);
+  return SEVERITIES.filter((s) => set.has(s)).join(',');
+}
+
+// '' means engine default (nil); otherwise a whole number 0..100 (0 is real).
+export function parseRetries(text) {
+  const s = String(text ?? '').trim();
+  if (s === '') return { value: null, error: '' };
+  const n = /^\d{1,3}$/.test(s) ? Number(s) : NaN;
+  if (!Number.isInteger(n) || n > 100) return { value: null, error: 'Retries must be a whole number from 0 to 100.' };
+  return { value: n, error: '' };
+}
+
+const numText = (n) => (n ? String(n) : '');
+
+// The settings-backed form fields for a settings `launch` object. Missing
+// keys (or no object at all) give the built-in defaults.
+function settingsFields(d) {
+  const l = d ?? {};
+  return {
+    preset: l.Preset || DEFAULT_PRESET,
+    intensity: l.Intensity || 'intrusive',
+    proxy: l.Proxy ?? '',
+    userAgent: l.UserAgent ?? '',
+    rateLimit: numText(l.RateLimit),
+    threads: numText(l.Threads),
+    timeout: numText(l.Timeout),
+    wordlist: l.Wordlist ?? '',
+    resolvers: l.Resolvers ?? '',
+    dnsRate: numText(l.DNSRate),
+    maxHosts: numText(l.MaxHosts),
+    nucleiSeverity: l.NucleiSeverity ?? '',
+    nucleiC: numText(l.NucleiC),
+    nucleiTimeout: numText(l.NucleiTimeout),
+    maxParamURLs: numText(l.MaxParamURLs),
+    retries: l.Retries == null ? '' : String(l.Retries),
+    evidenceMaxBody: numText(l.EvidenceMaxBody),
+    noTrack: l.NoTrack === true,
+    preparedBy: l.PreparedBy ?? '',
+    team: l.Team ?? '',
+  };
+}
+
+// `defaults` is the settings `launch` object; undefined gives the built-in
+// defaults.
+export function createForm(defaults) {
   const form = $state({
     target: '',
-    preset: DEFAULT_PRESET,
-    intensity: 'intrusive',
     enabled: [],
     advanced: false,
-    proxy: '',
     headers: '',
     scopeAllow: '',
     scopeDeny: '',
-    rateLimit: '',
-    userAgent: '',
     client: '',
     engagement: '',
-    preparedBy: '',
-    timeout: '',
-    threads: '',
     verifyTLS: false,
     noOAST: false,
     noEvidence: false,
@@ -113,8 +156,18 @@ export function createForm() {
     ipintelOffline: false,
     allowPrivate: false,
     allowPublic: false,
+    refreshIPIntel: false,
+    ...settingsFields(defaults),
   });
   return form;
+}
+
+// Resets the settings-backed fields to `defaults`. Target, stages, headers,
+// scope, client and engagement are left alone. A preset change does not touch
+// `enabled` here: the caller (LaunchForm) re-applies the preset's stages, as
+// it does when the user picks a preset.
+export function applyDefaults(form, defaults) {
+  Object.assign(form, settingsFields(defaults));
 }
 
 // Input problems the form can see before asking the backend.
@@ -127,6 +180,19 @@ export function localErrors(form) {
   if (timeout) errors.timeout = timeout;
   const threads = parseCount(form.threads, 'Threads').error;
   if (threads) errors.threads = threads;
+  for (const [key, label] of [
+    ['dnsRate', 'DNS rate'],
+    ['maxHosts', 'Max hosts'],
+    ['nucleiC', 'Nuclei concurrency'],
+    ['nucleiTimeout', 'Nuclei timeout'],
+    ['maxParamURLs', 'Max param URLs'],
+    ['evidenceMaxBody', 'Evidence max body'],
+  ]) {
+    const e = parseCount(form[key], label).error;
+    if (e) errors[key] = e;
+  }
+  const retries = parseRetries(form.retries).error;
+  if (retries) errors.retries = retries;
   if (form.enabled.length === 0) errors.stages = 'Select at least one stage.';
   return errors;
 }
@@ -157,6 +223,19 @@ export function buildRequest(form) {
       IPIntelOffline: form.ipintelOffline,
       AllowPrivate: form.allowPrivate,
       AllowPublic: form.allowPublic,
+      Wordlist: form.wordlist.trim(),
+      Resolvers: form.resolvers.trim(),
+      DNSRate: parseCount(form.dnsRate).value,
+      MaxHosts: parseCount(form.maxHosts).value,
+      NucleiSeverity: form.nucleiSeverity.trim(),
+      NucleiC: parseCount(form.nucleiC).value,
+      NucleiTimeout: parseCount(form.nucleiTimeout).value,
+      MaxParamURLs: parseCount(form.maxParamURLs).value,
+      Retries: parseRetries(form.retries).value,
+      EvidenceMaxBody: parseCount(form.evidenceMaxBody).value,
+      NoTrack: form.noTrack,
+      Team: form.team.trim(),
+      RefreshIPIntel: form.refreshIPIntel,
     },
     stages: [...form.enabled],
   };

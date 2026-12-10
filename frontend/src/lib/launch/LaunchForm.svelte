@@ -3,24 +3,28 @@
   // Everything the engine can do comes from the catalog (api); every launch is
   // previewed by the backend first and only a previewed request is started.
   import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import Toggle from '../ui/Toggle.svelte';
   import ArgvPreview from './ArgvPreview.svelte';
   import StageGrid from './StageGrid.svelte';
   import {
     PRESET_LABELS,
+    SEVERITIES,
     TIERS,
     TIER_GLYPH,
+    applyDefaults,
     buildRequest,
     classifyTarget,
     createForm,
     localErrors,
     presetSelection,
+    toggleSeverity,
   } from './model.svelte.js';
 
   const PREVIEW_DELAY_MS = 120;
 
-  let { api, form = $bindable(createForm()), onlaunched = undefined, onopendoctor = undefined } = $props();
+  let { api, form = $bindable(createForm()), defaults = undefined, onlaunched = undefined, onopendoctor = undefined } = $props();
 
   let stages = $state([]);
   let modifiers = $state([]);
@@ -86,6 +90,13 @@
   function applyPreset(id) {
     const selection = presetSelection(presets, id, known);
     if (selection) form.enabled = selection;
+  }
+
+  // Back to the saved launch defaults; stages follow the preset as when the
+  // user picks one.
+  function resetToDefaults() {
+    applyDefaults(form, defaults);
+    if (form.preset !== 'custom') applyPreset(form.preset);
   }
 
   function messageOf(error) {
@@ -182,6 +193,9 @@
     <span class="label">Preset</span>
     <div class="control">
       <Segmented options={presetOptions} bind:value={form.preset} label="Preset" onchange={applyPreset} />
+      {#if defaults}
+        <Button variant="ghost" onclick={resetToDefaults}>Reset to my defaults</Button>
+      {/if}
     </div>
   </section>
 
@@ -222,6 +236,8 @@
       <input id="launch-engagement" class="input" type="text" autocomplete="off" bind:value={form.engagement} />
       <label class="sub" for="launch-prepared-by">Prepared by</label>
       <input id="launch-prepared-by" class="input" type="text" autocomplete="off" bind:value={form.preparedBy} />
+      <label class="sub" for="launch-team">Team</label>
+      <input id="launch-team" class="input" type="text" autocomplete="off" bind:value={form.team} />
     </div>
   </section>
 
@@ -275,7 +291,67 @@
           <label class="sub" for="launch-ua">User agent</label>
           <input id="launch-ua" class="input mono" type="text" spellcheck="false" bind:value={form.userAgent} />
 
+          <span class="group">Scan</span>
+          <label class="sub" for="launch-wordlist">Wordlist</label>
+          <input id="launch-wordlist" class="input mono" type="text" placeholder="/absolute/path" spellcheck="false" bind:value={form.wordlist} />
+          <label class="sub" for="launch-resolvers">Resolvers</label>
+          <input id="launch-resolvers" class="input mono" type="text" placeholder="/absolute/path" spellcheck="false" bind:value={form.resolvers} />
+          <div class="pair">
+            <div>
+              <label class="sub" for="launch-max-hosts">Max hosts</label>
+              <input id="launch-max-hosts" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.maxHosts} />
+            </div>
+            <div>
+              <label class="sub" for="launch-max-param-urls">Max param URLs</label>
+              <input id="launch-max-param-urls" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.maxParamURLs} />
+            </div>
+          </div>
+          <span class="sub" id="launch-nuclei-sev">Nuclei severity</span>
+          <div class="sevs" role="group" aria-labelledby="launch-nuclei-sev">
+            {#each SEVERITIES as sev (sev)}
+              <span class="sev">
+                <Checkbox
+                  label={`Severity ${sev}`}
+                  checked={form.nucleiSeverity.split(',').includes(sev)}
+                  onchange={(on) => (form.nucleiSeverity = toggleSeverity(form.nucleiSeverity, sev, on))}
+                />
+                {sev}
+              </span>
+            {/each}
+          </div>
+          <div class="pair">
+            <div>
+              <label class="sub" for="launch-nuclei-c">Nuclei concurrency</label>
+              <input id="launch-nuclei-c" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.nucleiC} />
+            </div>
+            <div>
+              <label class="sub" for="launch-nuclei-timeout">Nuclei timeout (s)</label>
+              <input id="launch-nuclei-timeout" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.nucleiTimeout} />
+            </div>
+          </div>
+
+          <span class="group">Network</span>
+          <div class="pair">
+            <div>
+              <label class="sub" for="launch-dns-rate">DNS rate</label>
+              <input id="launch-dns-rate" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.dnsRate} />
+            </div>
+            <div>
+              <label class="sub" for="launch-retries">Retries</label>
+              <input id="launch-retries" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.retries} />
+            </div>
+          </div>
+
+          <span class="group">Evidence</span>
+          <label class="sub" for="launch-evidence-max">Evidence max body (bytes)</label>
+          <input id="launch-evidence-max" class="input mono short" type="text" inputmode="numeric" placeholder="default" bind:value={form.evidenceMaxBody} />
+          {#each ['maxHosts', 'maxParamURLs', 'nucleiC', 'nucleiTimeout', 'dnsRate', 'retries', 'evidenceMaxBody'] as key (key)}
+            {#if errors[key]}<p class="error">{errors[key]}</p>{/if}
+          {/each}
+
           <div class="toggles">
+            <Toggle label="No finding tracking" bind:checked={form.noTrack} />
+            <Toggle label="Refresh IP-intel feeds this run" bind:checked={form.refreshIPIntel} />
             <Toggle label="Verify TLS" bind:checked={form.verifyTLS} />
             <Toggle label="No OAST" bind:checked={form.noOAST} />
             <Toggle label="No subdomain cache" bind:checked={form.noSubsCache} />
@@ -417,6 +493,9 @@
   .disclose:hover { color: var(--tx-hi); }
   .advanced { display: flex; flex-direction: column; gap: var(--s2); width: 100%; }
   .sub { margin-top: var(--s2); }
+  .group { margin-top: var(--s3); color: var(--tx-lo); font: var(--w-label) var(--fs-micro)/var(--lh-micro) var(--font-label); letter-spacing: var(--tr-micro); text-transform: uppercase; }
+  .sevs { display: flex; flex-wrap: wrap; gap: var(--s3); }
+  .sev { display: inline-flex; align-items: center; gap: var(--s1); color: var(--tx); }
   .pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
   .toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2) var(--s4); margin-top: var(--s2); }
   .scope, .warnings { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
