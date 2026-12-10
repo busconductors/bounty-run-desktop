@@ -88,3 +88,13 @@ describe('triage', () => {
     expect(await screen.findByText('ai: AI is not allowed on this run')).toBeTruthy();
   });
 });
+
+describe('triage without stored evidence', () => {
+  test('says there was nothing to score, not that consent is missing', async () => {
+    const answer = triaged(true);
+    delete answer.entries[B].likelyTruePositive;
+    await run({ run: async () => answer, accept: vi.fn() });
+    await fireEvent.click(row(2));
+    expect(screen.getByText('No stored evidence to score.')).toBeTruthy();
+  });
+});

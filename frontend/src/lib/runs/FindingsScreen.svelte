@@ -128,7 +128,10 @@
   const current = $derived(rows.find((f) => f.seq === selected) ?? null);
   const severe = $derived(current?.sev === 'critical' || current?.sev === 'high');
   function select(seq) {
-    if (seq !== selected) useCritical = false;
+    if (seq !== selected) {
+      useCritical = false;
+      drafting = null;
+    }
     selected = seq;
   }
   const advice = $derived(current?.fingerprint ? (assessed?.entries?.[current.fingerprint] ?? null) : null);
@@ -182,7 +185,7 @@
               {#if advice.likelyTruePositive != null}
                 <p>Likely true positive: {Math.round(advice.likelyTruePositive * 100)}%{advice.fpReason ? ` (${sanitizeText(advice.fpReason)})` : ''}</p>
               {:else}
-                <p class="muted">FP scoring needs evidence consent.</p>
+                <p class="muted">{assessed.fpScored ? 'No stored evidence to score.' : 'FP scoring needs evidence consent.'}</p>
               {/if}
               <div class="actions">
                 <Button disabled={accepted.includes(current.fingerprint)} onclick={() => accept(current.fingerprint)}>Accept into tracker notes</Button>

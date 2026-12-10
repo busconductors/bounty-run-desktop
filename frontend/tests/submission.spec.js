@@ -77,3 +77,15 @@ describe('FindingsScreen submissions', () => {
     expect(screen.queryByText('AI suggestion')).toBeNull();
   });
 });
+
+describe('FindingsScreen drawer', () => {
+  test('closes when another finding is selected, so it cannot be marked by mistake', async () => {
+    render(FindingsScreen, { dir: '/o/a/1', api: { get: async () => result }, submissions: makeApi() });
+    await waitFor(() => expect(row(2)).toBeTruthy());
+    await fireEvent.click(row(1));
+    await fireEvent.click(screen.getByRole('button', { name: 'Draft submission' }));
+    await screen.findByRole('button', { name: 'Mark submitted' });
+    await fireEvent.click(row(2));
+    expect(screen.queryByRole('button', { name: 'Mark submitted' })).toBeNull();
+  });
+});
