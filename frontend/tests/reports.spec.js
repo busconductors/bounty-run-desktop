@@ -190,3 +190,37 @@ describe('ReportFrame executive summary', () => {
     expect(screen.queryByText('AI suggestion')).toBeNull();
   });
 });
+
+describe('ReportFrame fill narratives', () => {
+  const filled = { findings: 3, templates: 2, cached: 1 };
+
+  test('fills, reports the counts as an AI suggestion and reloads the frame', async () => {
+    const a = { ...api({ html: true, markdown: [] }), fillNarratives: vi.fn(async () => filled) };
+    render(ReportFrame, { dir: DIR, api: a });
+    const button = await screen.findByRole('button', { name: 'Fill narratives' });
+    expect(a.fillNarratives).not.toHaveBeenCalled();
+    const before = document.querySelector('iframe');
+    await fireEvent.click(button);
+    expect(a.fillNarratives).toHaveBeenCalledWith(DIR);
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toMatch(/AI suggestion/);
+    expect(status.textContent).toMatch(/3 findings.*2 templates.*1 from cache/);
+    expect(document.querySelector('iframe')).not.toBe(before);
+  });
+
+  test('says when there was nothing to fill and shows a partial note', async () => {
+    const a = { ...api({ html: true, markdown: [] }), fillNarratives: vi.fn(async () => ({ findings: 0, templates: 0, cached: 0, note: 'Narratives are incomplete: <b>' })) };
+    render(ReportFrame, { dir: DIR, api: a });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Fill narratives' }));
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toMatch(/nothing to fill/i);
+    expect(status.textContent).toContain('Narratives are incomplete: <b>');
+  });
+
+  test('a refusal is shown', async () => {
+    const a = { ...api({ html: true, markdown: [] }), fillNarratives: vi.fn(async () => Promise.reject(new Error('AI is not allowed on this run'))) };
+    render(ReportFrame, { dir: DIR, api: a });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Fill narratives' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/not allowed on this run/);
+  });
+});

@@ -130,3 +130,46 @@ func TestRunsExplain(t *testing.T) {
 		t.Errorf("want the fast model and the last 200 log lines:\n%.600s", body)
 	}
 }
+
+func TestReportsFillNarratives(t *testing.T) {
+	store, root, bodies := featureFixture(t, `{"results":[{"template":"cors","description":"","impact":"i","remediation":"r"},`+
+		`{"template":"exposed-x","description":"","impact":"i","remediation":"r"}]}`)
+	dir := t.TempDir()
+	findingRun(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "findings.json"),
+		[]byte(`[{"severity":"high","template":"exposed-x","name":"X","host":"ex.com","url":"https://ex.com/"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var regen []string
+	resolve := func(string) (string, error) { return dir, nil }
+	r := &Reports{
+		store: store, root: root, runDir: resolve,
+		engine: func(args ...string) ([]byte, error) {
+			// The overlay must be in place before the report is rebuilt.
+			if _, err := os.Stat(filepath.Join(dir, "ai", "narrative.json")); err != nil {
+				return nil, err
+			}
+			regen = args
+			return []byte(`{"ok":true,"outputs":[]}`), nil
+		},
+	}
+	if _, err := r.FillNarratives(context.Background(), dir); !errors.Is(err, ai.ErrNoConsent) || len(*bodies) != 0 || regen != nil {
+		t.Fatalf("consent off: %v", err)
+	}
+	if err := ai.WriteConsent(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.FillNarratives(context.Background(), dir)
+	if err != nil || res.Findings != 1 || res.Model != "prose-model" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(regen) != 3 || regen[0] != "report" || regen[1] != dir {
+		t.Fatalf("regen = %q", regen)
+	}
+	// The cross-run cache is under the outputs root.
+	if _, err := os.Stat(filepath.Join(root, "ai", "template-narratives.json")); err != nil {
+		t.Fatal(err)
+	}
+	noKeyOnDisk(t, root)
+	noKeyOnDisk(t, dir)
+}

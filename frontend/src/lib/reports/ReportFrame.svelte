@@ -6,7 +6,8 @@
   // reports open in the OS default app, never in this window.
   // api: { available(dir) -> { html, markdown[], pdf },
   //        openExternal(dir, name), exportPDF(dir, theme) -> path,
-  //        draftSummary(dir, tone) -> { paragraphs, top_risks, cached } }
+  //        draftSummary(dir, tone) -> { paragraphs, top_risks, cached },
+  //        fillNarratives(dir) -> { findings, templates, cached, note } }
   import Button from '../ui/Button.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import { sanitizeText } from '../monitor/text.js';
@@ -30,6 +31,8 @@
   let drafting = $state(false);
   let draft = $state.raw(null); // the last draft of this run, or null
   let revision = $state(0); // bumping it reloads the frame
+  let filling = $state(false);
+  let filled = $state.raw(null); // the last gap-fill of this run, or null
 
   $effect(() => {
     const target = dir;
@@ -38,6 +41,8 @@
     exporting = '';
     drafting = false;
     draft = null;
+    filling = false;
+    filled = null;
     if (!target) return;
     let live = true;
     api
@@ -71,6 +76,26 @@
       if (dir === target) drafting = false;
     }
   }
+
+  // The backend checks consent, fills the gaps and rebuilds the report.
+  async function fillNarratives() {
+    if (filling) return;
+    const target = dir;
+    filling = true;
+    error = '';
+    try {
+      const next = await api.fillNarratives(target);
+      if (dir !== target) return;
+      filled = next;
+      revision += 1;
+    } catch (e) {
+      if (dir === target) error = sanitizeText(e?.cause?.message ?? e?.message ?? e);
+    } finally {
+      if (dir === target) filling = false;
+    }
+  }
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   async function openExternal(name) {
     error = '';
@@ -128,6 +153,9 @@
         <Button disabled={drafting} onclick={draftSummary} title="Sends run metadata, without request or response bodies, to your AI provider">
           {drafting ? 'Drafting…' : 'Draft executive summary'}
         </Button>
+        <Button disabled={filling} onclick={fillNarratives} title="Sends template ids and their scanner descriptions, no run evidence, to your AI provider">
+          {filling ? 'Filling…' : 'Fill narratives'}
+        </Button>
       </div>
     {/if}
     {#if draft}
@@ -139,6 +167,17 @@
             <li>{sanitizeText(risk)}</li>
           {/each}
         </ol>
+      </div>
+    {/if}
+    {#if filled}
+      <div class="draft" role="status">
+        <span class="tag">AI suggestion</span>
+        <span>
+          {filled.findings
+            ? `Added impact and remediation text to ${plural(filled.findings, 'finding')} (${plural(filled.templates, 'template')}, ${filled.cached} from cache).`
+            : 'There was nothing to fill.'}
+        </span>
+        {#if filled.note}<span>{sanitizeText(filled.note)}</span>{/if}
       </div>
     {/if}
     {#if info.html && src}

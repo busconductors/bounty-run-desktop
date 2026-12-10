@@ -2,9 +2,11 @@ package services
 
 import (
 	"context"
+	"errors"
 
 	"github.com/busconductors/bounty-run-desktop/internal/ai"
 	"github.com/busconductors/bounty-run-desktop/internal/ai/features"
+	"github.com/busconductors/bounty-run-desktop/internal/findings"
 	"github.com/busconductors/bounty-run-desktop/internal/secrets"
 )
 
@@ -32,6 +34,30 @@ func (r *Reports) DraftSummary(ctx context.Context, dir, tone string) (features.
 		Provider: cfg.Provider, Model: cfg.Model.Prose, CapTokens: cfg.RunCapTokens,
 		Client: func() (ai.Provider, error) { return newProvider(cfg.Provider, cfg.Endpoint, cfg.Model.Prose) },
 	}, tone)
+	if err != nil {
+		return res, err
+	}
+	_, err = r.Regenerate(dir)
+	return res, err
+}
+
+// FillNarratives writes the impact and remediation the report of the run in
+// dir lacks, with the prose model, then rebuilds the report so that it shows
+// them. Only template ids and their nuclei info are sent.
+func (r *Reports) FillNarratives(ctx context.Context, dir string) (features.NarrativeResult, error) {
+	dir, err := r.runDir(dir)
+	if err != nil {
+		return features.NarrativeResult{}, err
+	}
+	found, err := findings.New(r.runDir).GetFindings(dir)
+	if err != nil {
+		return features.NarrativeResult{}, err
+	}
+	if found.Pending {
+		return features.NarrativeResult{}, errors.New("the findings of this run are still being written")
+	}
+	cfg := r.store.Get().AI
+	res, err := features.FillNarratives(ctx, aiEnv(dir, cfg, cfg.Model.Prose), r.root, found.Findings)
 	if err != nil {
 		return res, err
 	}
