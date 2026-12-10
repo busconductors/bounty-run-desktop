@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/busconductors/bounty-run-desktop/internal/ai"
 	"github.com/busconductors/bounty-run-desktop/internal/ai/features"
+	"github.com/busconductors/bounty-run-desktop/internal/catalog"
 	"github.com/busconductors/bounty-run-desktop/internal/findings"
 	"github.com/busconductors/bounty-run-desktop/internal/settings"
 	"github.com/busconductors/bounty-run-desktop/internal/tracker"
@@ -92,6 +94,33 @@ func (f *Findings) ExportSubmission(dir, fp string) (string, error) {
 		return "", err
 	}
 	return features.ExportSubmission(dir, fp)
+}
+
+// ParsePolicy reads a pasted programme policy with the prose model and returns
+// how it would change r, validated and previewed. Nothing is saved or started,
+// and r is not sent to the model.
+func (l *Launch) ParsePolicy(ctx context.Context, r catalog.Request, text string) (catalog.PatchResult, error) {
+	cfg := l.store.Get().AI
+	stages, err := l.cat.Stages()
+	if err != nil {
+		return catalog.PatchResult{}, err
+	}
+	// Refuse an unfinished form before anything is sent.
+	if _, err := l.cat.Preview(r); err != nil {
+		return catalog.PatchResult{}, fmt.Errorf("fill in a valid target and stages first: %w", err)
+	}
+	list := make([]features.PolicyStage, len(stages))
+	for i, s := range stages {
+		list[i] = features.PolicyStage{ID: s.ID, Title: s.Title, Tier: s.Tier}
+	}
+	patch, err := features.ParsePolicy(ctx, features.PolicyEnv{
+		Enabled: cfg.Enabled, Model: cfg.Model.Prose, CapTokens: cfg.RunCapTokens,
+		Client: func() (ai.Provider, error) { return newProvider(cfg.Provider, cfg.Endpoint, cfg.Model.Prose) },
+	}, text, list)
+	if err != nil {
+		return catalog.PatchResult{}, err
+	}
+	return l.cat.ValidatePatch(r, patch)
 }
 
 // Tracker serves the actions that change the findings tracker. Each one is a

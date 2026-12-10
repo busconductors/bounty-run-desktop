@@ -35,6 +35,8 @@ import (
 type Launch struct {
 	cat  *catalog.Catalog
 	runs *runs.Service
+	// For ParsePolicy.
+	store *settings.Store
 }
 
 // Stages returns the engine's stages in pipeline order.
@@ -437,7 +439,7 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window
 	tools := doctor.New(cat)
 	track := tracker.New(cat.Engine)
 	return []application.Service{
-		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc}, opts),
+		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc, store: store}, opts),
 		application.NewServiceWithOptions(&AI{store: store, runDir: svc.RunDir}, opts),
 		application.NewServiceWithOptions(&Runs{svc: svc, store: store, doctor: tools.Report}, opts),
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir), store: store, runDir: svc.RunDir, tracker: track}, opts),

@@ -241,6 +241,21 @@ export function buildRequest(form) {
   };
 }
 
+// Writes the changes of a policy patch (catalog.Change) into the form. The
+// result is only a filled form: it is previewed and launched as usual.
+export function applyChanges(form, changes) {
+  for (const { field, after } of changes) {
+    if (field === 'program') form.client = after[0] ?? '';
+    else if (field === 'scopeAllow' || field === 'scopeDeny' || field === 'headers') form[field] = after.join('\n');
+    else if (field === 'rateLimit') form.rateLimit = after[0];
+    else if (field === 'intensity') form.intensity = after[0];
+    else if (field === 'stages') {
+      form.enabled = [...after];
+      form.preset = 'custom';
+    }
+  }
+}
+
 // The ids a preset enables, limited to what this engine offers.
 export function presetSelection(presets, id, known) {
   const preset = presets.find((p) => p.id === id);

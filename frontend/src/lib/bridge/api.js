@@ -17,6 +17,7 @@ export const launchApi = Object.freeze({
   version: () => call('Launch.Version'),
   preview: (request) => call('Launch.Preview', request),
   start: (request) => call('Launch.Start', request),
+  parsePolicy: (request, text) => call('Launch.ParsePolicy', request, text),
 });
 
 export const runsApi = Object.freeze({

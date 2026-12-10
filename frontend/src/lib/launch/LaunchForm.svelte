@@ -7,6 +7,7 @@
   import Segmented from '../ui/Segmented.svelte';
   import Toggle from '../ui/Toggle.svelte';
   import ArgvPreview from './ArgvPreview.svelte';
+  import PolicyDialog from './PolicyDialog.svelte';
   import StageGrid from './StageGrid.svelte';
   import {
     PRESET_LABELS,
@@ -46,6 +47,7 @@
   let launching = $state(false);
   let launchError = $state(null);
   let previewSeq = 0; // not reactive: only orders responses
+  let policyOpen = $state(false);
 
   const known = $derived([...stages.map((s) => s.id), ...modifiers.map((m) => m.id)]);
   const presetOptions = $derived([
@@ -190,6 +192,19 @@
       {/if}
     </div>
   </section>
+
+  {#if api.parsePolicy}
+    <section class="field">
+      <span class="label">Program policy</span>
+      <div class="control">
+        <Button disabled={!ready || !!errors.target || !!errors.stages} onclick={() => (policyOpen = true)}>Paste program policy</Button>
+        <p class="hint">Needs a target and stages. It proposes changes; you pick what to apply.</p>
+      </div>
+    </section>
+  {/if}
+  {#if policyOpen}
+    <PolicyDialog {api} {form} onclose={() => (policyOpen = false)} />
+  {/if}
 
   <section class="field">
     <span class="label">Preset</span>
