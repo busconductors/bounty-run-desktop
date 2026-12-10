@@ -37,4 +37,5 @@ credentials*
 # Local plan/review scratch (never committed)
 .superpowers/
 docs/superpowers/
+plans/
 third_party/*/.git
