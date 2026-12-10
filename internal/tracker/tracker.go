@@ -77,6 +77,11 @@ func (c *Client) SetStatus(target, fp, status string) error {
 	return c.update(target, fp, "--status", status)
 }
 
+// SetNotes replaces the notes of the finding fp of target.
+func (c *Client) SetNotes(target, fp, notes string) error {
+	return c.update(target, fp, "--notes="+notes)
+}
+
 // update runs `track update` for one finding; flags are what to change.
 func (c *Client) update(target, fp string, flags ...string) error {
 	if err := checkTarget(target); err != nil {

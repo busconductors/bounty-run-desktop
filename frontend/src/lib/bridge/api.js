@@ -53,6 +53,13 @@ export const submissionsApi = Object.freeze({
   markSubmitted: (dir, fp) => call('Tracker.SetStatus', dir, fp, 'submitted'),
 });
 
+// AI triage. run assesses the findings; accept is the one call that writes, to
+// the finding's tracker notes.
+export const triageApi = Object.freeze({
+  run: (dir) => call('Findings.Triage', dir),
+  accept: (dir, fp) => call('Findings.AcceptTriage', dir, fp),
+});
+
 // The report viewer's backend: which report files a run has, and opening a
 // Markdown report in the OS default app. summary.html itself is served by the
 // asset server under /reports/ (see lib/reports/ReportFrame.svelte).

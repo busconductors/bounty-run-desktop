@@ -112,3 +112,17 @@ func TestAgainstVendoredEngine(t *testing.T) {
 		t.Fatal("an unknown fingerprint was updated")
 	}
 }
+
+func TestSetNotesUsesFingerprint(t *testing.T) {
+	f := &fake{}
+	if err := New(f.run).SetNotes("ex.com", fp, "-- a note"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"track", "update", "--fp", fp, "--target=ex.com", "--notes=-- a note"}
+	if len(f.calls) != 1 || !slices.Equal(f.calls[0], want) {
+		t.Fatalf("argv = %q", f.calls)
+	}
+	if err := New(f.run).SetNotes("ex.com", "title", "x"); err == nil || len(f.calls) != 1 {
+		t.Fatal("a title was accepted as an id")
+	}
+}

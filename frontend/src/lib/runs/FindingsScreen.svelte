@@ -13,7 +13,8 @@
   import SubmissionDrawer from './SubmissionDrawer.svelte';
 
   // submissions: SubmissionDrawer's api; without it no draft is offered.
-  let { dir = '', api, report = undefined, submissions = undefined, retryMs = 1000, maxRetries = 30 } = $props();
+  // triage: { run(dir), accept(dir, fp) }; without it no triage is offered.
+  let { dir = '', api, report = undefined, submissions = undefined, triage = undefined, retryMs = 1000, maxRetries = 30 } = $props();
 
   let result = $state.raw(null);
   let error = $state('');
@@ -26,6 +27,12 @@
   // The finding whose draft is open, and the model choice per selected row.
   let drafting = $state.raw(null);
   let useCritical = $state(false);
+  // Below this the AI thinks a finding is probably not real.
+  const LIKELY_FP = 0.3;
+  let assessed = $state.raw(null);
+  let triaging = $state(false);
+  let triageError = $state('');
+  let accepted = $state.raw([]);
 
   $effect(() => {
     const target = dir;
@@ -35,6 +42,10 @@
     error = '';
     selected = 0;
     drafting = null;
+    assessed = null;
+    triaging = false;
+    triageError = '';
+    accepted = [];
     if (!target) return;
     let live = true;
     let timer = 0;
@@ -64,8 +75,39 @@
     };
   });
 
+  const messageOf = (e) => sanitizeText(e?.cause?.message ?? e?.message ?? e);
+
+  async function runTriage() {
+    const target = dir;
+    triaging = true;
+    triageError = '';
+    try {
+      const next = await triage.run(target);
+      if (target === dir) assessed = next;
+    } catch (e) {
+      if (target === dir) triageError = messageOf(e);
+    } finally {
+      if (target === dir) triaging = false;
+    }
+  }
+
+  async function accept(fp) {
+    const target = dir;
+    triageError = '';
+    try {
+      await triage.accept(target, fp);
+      if (target === dir) accepted = [...accepted, fp];
+    } catch (e) {
+      if (target === dir) triageError = messageOf(e);
+    }
+  }
+
+  const aiFields = (entry) =>
+    entry ? { priority: entry.priority, likelyFp: entry.likelyTruePositive != null && entry.likelyTruePositive < LIKELY_FP } : {};
+
   const rows = $derived(
     (result?.findings ?? []).map((f, i) => ({
+      ...aiFields(assessed?.entries?.[f.fingerprint]),
       seq: i + 1,
       sev: sevKey(f.severity),
       severity: sanitizeText(f.severity),
@@ -89,6 +131,7 @@
     if (seq !== selected) useCritical = false;
     selected = seq;
   }
+  const advice = $derived(current?.fingerprint ? (assessed?.entries?.[current.fingerprint] ?? null) : null);
   const stamp = $derived(dir ? dir.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ') : '');
 </script>
 
@@ -107,6 +150,12 @@
         <span class="note" role="status">Evidence link unavailable: this run has no findings index.</span>
       {/if}
       {#if error}<span class="error" role="alert">Could not read findings: {error}</span>{/if}
+      {#if triage && rows.some((f) => f.fingerprint)}
+        <Button disabled={triaging} onclick={runTriage}>{triaging ? 'Triaging…' : 'AI triage'}</Button>
+      {/if}
+      {#if assessed?.note}<span class="note" role="status">{sanitizeText(assessed.note)}</span>{/if}
+      {#if assessed?.skipped}<span class="note" role="status">{assessed.skipped} without a fingerprint not triaged.</span>{/if}
+      {#if triageError}<span class="error" role="alert">{triageError}</span>{/if}
     </header>
     <div class="body">
       <div class="table"><FindingsTable findings={rows} {counts} {selected} onselect={select} bind:density /></div>
@@ -122,6 +171,23 @@
               {#if severe}
                 <span class="choice"><Checkbox label="Use critical model" bind:checked={useCritical} /> Use critical model</span>
               {/if}
+            </dd>
+          {/if}
+          {#if advice}
+            <dt><span class="suggestion">AI suggestion</span></dt>
+            <dd class="advice">
+              <p>Priority {advice.priority}/100, {sanitizeText(advice.bountyClass)}. Suggested status: {sanitizeText(advice.suggestedStatus)}.</p>
+              <p>{sanitizeText(advice.rationale)}</p>
+              <ul>{#each advice.nextSteps ?? [] as step, i (i)}<li>{sanitizeText(step)}</li>{/each}</ul>
+              {#if advice.likelyTruePositive != null}
+                <p>Likely true positive: {Math.round(advice.likelyTruePositive * 100)}%{advice.fpReason ? ` (${sanitizeText(advice.fpReason)})` : ''}</p>
+              {:else}
+                <p class="muted">FP scoring needs evidence consent.</p>
+              {/if}
+              <div class="actions">
+                <Button disabled={accepted.includes(current.fingerprint)} onclick={() => accept(current.fingerprint)}>Accept into tracker notes</Button>
+                {#if accepted.includes(current.fingerprint)}<span role="status">Added to the tracker notes.</span>{/if}
+              </div>
             </dd>
           {/if}
         </dl>
@@ -148,8 +214,11 @@
   .body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
   .choice { display: inline-flex; align-items: center; gap: var(--s1); }
+  .advice p, .advice ul { margin: 0 0 var(--s1); }
+  .muted { color: var(--tx-mid); }
+  .suggestion { padding: 0 var(--s1); border: 1px solid var(--sev-medium); border-radius: var(--radius-ctl); color: var(--tx); }
   .table { flex: 1; min-height: 0; }
-  .detail { flex: none; display: grid; grid-template-columns: var(--col-meta-key) minmax(0, 1fr); gap: var(--s1) var(--s2); margin: 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line-1); background: var(--bg-2); }
+  .detail { flex: none; max-height: 50%; overflow-y: auto; display: grid; grid-template-columns: var(--col-meta-key) minmax(0, 1fr); gap: var(--s1) var(--s2); margin: 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line-1); background: var(--bg-2); }
   dt { color: var(--tx-lo); }
   dd { margin: 0; color: var(--tx); overflow-wrap: anywhere; user-select: text; }
 </style>

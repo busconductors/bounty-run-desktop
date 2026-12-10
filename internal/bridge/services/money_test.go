@@ -121,3 +121,40 @@ func TestRunTargetFallsBackToRunJSON(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestFindingsTriageAndAccept(t *testing.T) {
+	store, dir, bodies := featureFixture(t, `{"results":[{"fp":"0123456789ab","priority":70,"bounty_class":"cors",`+
+		`"rationale":"why","next_steps":["a","b"],"suggested_status":"triaged"}]}`)
+	findingRun(t, dir)
+	track := &fakeTrack{}
+	f := findingsService(store, dir, track)
+	ctx := context.Background()
+	if _, err := f.Triage(ctx, dir); !errors.Is(err, ai.ErrNoConsent) || len(*bodies) != 0 {
+		t.Fatalf("consent off: %v", err)
+	}
+	if err := ai.WriteConsent(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.Triage(ctx, dir)
+	if err != nil || res.Entries[moneyFP].Priority != 70 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(*bodies) != 2 || !strings.Contains((*bodies)[0], `"model":"fast-model"`) || !strings.Contains((*bodies)[1], `"model":"prose-model"`) {
+		t.Fatalf("requests = %q", *bodies)
+	}
+	if len(track.updates()) != 0 {
+		t.Fatalf("triage wrote to the tracker: %q", track.updates())
+	}
+	if err := f.AcceptTriage(dir, moneyFP); err != nil {
+		t.Fatal(err)
+	}
+	// The user's own notes are kept.
+	want := []string{"track", "update", "--fp", moneyFP, "--target=ex.com",
+		"--notes=mine\nAI suggestion (triage): priority 70/100, cors. why Next: a; b."}
+	if u := track.updates(); len(u) != 1 || !slices.Equal(u[0], want) {
+		t.Fatalf("updates = %q", u)
+	}
+	if err := f.AcceptTriage(dir, "ffffffffffff"); err == nil || len(track.updates()) != 1 {
+		t.Fatal("an unknown finding was accepted")
+	}
+}

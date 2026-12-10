@@ -1,7 +1,9 @@
 <script>
   // Dense findings table: severity filter tabs, sortable columns, a 3px
   // severity bar, selection = bg-4 + 2px red inset. Only rows in view are in
-  // the DOM. Every cell is engine text, rendered as text.
+  // the DOM. Every cell is engine text, rendered as text. Rows that carry an
+  // AI priority add its column; a likely false positive is dimmed, never
+  // removed, and the severity is always the scanner's.
   import DensityToggle from '../ui/DensityToggle.svelte';
   import SeverityChip from '../ui/SeverityChip.svelte';
   import Tabs from '../ui/Tabs.svelte';
@@ -14,7 +16,8 @@
 
   const TAB_LABELS = { critical: 'Crit', high: 'High', medium: 'Med', low: 'Low', info: 'Info', other: 'Other' };
   const RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4, other: 5 };
-  const COLUMNS = [
+  const AI_COLUMN = { id: 'ai', label: 'AI', right: true };
+  const BASE_COLUMNS = [
     { id: 'sev', label: 'Sev' },
     { id: 'template', label: 'Template' },
     { id: 'host', label: 'Host' },
@@ -31,6 +34,9 @@
   let viewH = $state(0);
   let rowH = $state(0);
 
+  const withAI = $derived((void rev, findings.some((f) => f.priority != null)));
+  const columns = $derived(withAI ? [...BASE_COLUMNS, AI_COLUMN] : BASE_COLUMNS);
+
   const tabs = $derived.by(() => {
     void rev;
     const list = [{ id: 'all', label: 'All', count: grouped(findings.length) }];
@@ -45,6 +51,9 @@
     switch (sortKey) {
       case 'sev':
         return RANK[a.sev] - RANK[b.sev] || a.seq - b.seq;
+      case 'ai':
+        // Highest priority first; rows without one come last.
+        return (b.priority ?? -1) - (a.priority ?? -1) || a.seq - b.seq;
       case 'time':
         return a.t - b.t || a.seq - b.seq;
       default:
@@ -117,8 +126,8 @@
     <DensityToggle bind:value={density} />
   </div>
   <div class="table" role="grid" aria-label="Findings" aria-rowcount={rows.length + 1} tabindex="0" {onkeydown}>
-    <div class="tr thead" role="row">
-      {#each COLUMNS as col (col.id)}
+    <div class="tr thead" class:with-ai={withAI} role="row">
+      {#each columns as col (col.id)}
         <button
           type="button"
           class="th"
@@ -143,6 +152,8 @@
             <div
               class="tr row sev-{f.sev}"
               class:selected={f.seq === selected}
+              class:with-ai={withAI}
+              class:likely-fp={f.likelyFp}
               class:flash={f.sev === 'critical' && now - f.t < 400}
               role="row"
               aria-selected={f.seq === selected}
@@ -155,6 +166,11 @@
               <span class="td mono" role="cell">{f.url}</span>
               <span class="td" role="cell">{f.summary}</span>
               <span class="td mono time" role="cell">{clock(f.t)}</span>
+              {#if withAI}
+                <span class="td mono time" role="cell">
+                  {#if f.priority != null}<span class="badge" title={f.likelyFp ? 'AI suggestion: likely false positive' : 'AI suggestion: priority'}>{f.priority}</span>{/if}
+                </span>
+              {/if}
             </div>
           {/each}
         </div>
@@ -182,6 +198,9 @@
     height: var(--row-h);
     border-bottom: 1px solid var(--line-1);
   }
+  .tr.with-ai { grid-template-columns: var(--col-sev) var(--col-template) var(--col-host) minmax(0, 1fr) var(--col-summary) var(--col-time) var(--col-sev); }
+  .badge { padding: 0 var(--s1); border: 1px solid var(--line-3); border-radius: var(--radius-ctl); color: var(--tx-hi); }
+  .likely-fp .td { opacity: 0.5; }
   .tr > * { min-width: 0; padding: 0 var(--s2); }
   .tr > :first-child { padding-left: var(--s3); }
   .tr > :last-child { padding-right: var(--s3); }
