@@ -416,6 +416,7 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window
 	opts := application.ServiceOptions{MarshalError: marshalError}
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc}, opts),
+		application.NewServiceWithOptions(&AI{store: store, runDir: svc.RunDir}, opts),
 		application.NewServiceWithOptions(&Runs{svc: svc}, opts),
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS}, opts),

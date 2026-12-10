@@ -72,11 +72,13 @@ type Preset struct {
 	Endpoint     string // empty when the user must supply one
 	DefaultModel string
 	KeyRequired  bool
-	OpenAICompat bool // false for the native Anthropic client
+	OpenAICompat bool   // false for the native Anthropic client
+	Notice       string // privacy statement shown to the user
 }
 
 var presets = []Preset{
-	{ID: ProviderVenice, Endpoint: "https://api.venice.ai/api/v1", DefaultModel: DefaultModel, KeyRequired: true, OpenAICompat: true},
+	{ID: ProviderVenice, Endpoint: "https://api.venice.ai/api/v1", DefaultModel: DefaultModel, KeyRequired: true, OpenAICompat: true,
+		Notice: "Private mode - contractual no-retention, runs on partner GPUs"},
 	{ID: ProviderAnthropic, DefaultModel: ModelProse, KeyRequired: true},
 	{ID: ProviderOpenAI, OpenAICompat: true},
 	{ID: ProviderOllama, Endpoint: "http://localhost:11434/v1", OpenAICompat: true},

@@ -30,7 +30,7 @@ describe('Settings screen shell', () => {
   test('renders the four sections in order and the note', async () => {
     await mountLoaded({ get: vi.fn(async () => fresh()) });
     const items = screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('button');
-    expect([...items].map((b) => b.textContent.trim())).toEqual(['Launch defaults', 'Appearance', 'Tools & engine', 'Data']);
+    expect([...items].map((b) => b.textContent.trim())).toEqual(['Launch defaults', 'Appearance', 'Tools & engine', 'Data', 'AI']);
     expect(screen.getByRole('heading', { name: 'Launch defaults' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Data' }));
     expect(screen.getByRole('heading', { name: 'Data' })).toBeTruthy();

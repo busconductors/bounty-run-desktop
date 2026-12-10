@@ -1,7 +1,7 @@
 <script>
   // Persisted launch defaults and app preferences. api: { get, save, reset }.
   // Extension point: the `panels` prop maps a section id (launch, appearance,
-  // tools, data) to a component rendered with { draft (bindable), errors,
+  // tools, data, ai) to a component rendered with { draft (bindable), errors,
   // onopendoctor }; later steps fill DEFAULT_PANELS below. errors maps
   // JSON paths such as "launch.Proxy" to messages.
   import { onDestroy, onMount } from 'svelte';
@@ -12,6 +12,7 @@
   import AppearancePanel from './AppearancePanel.svelte';
   import ToolsPanel from './ToolsPanel.svelte';
   import DataPanel from './DataPanel.svelte';
+  import AIPanel from './AIPanel.svelte';
   import { applySavedDataFlag } from '../launch/session.svelte.js';
   import { applySaved, loadSettings, settings } from './store.svelte.js';
 
@@ -19,7 +20,7 @@
 
   // Section id -> panel component (LaunchDefaultsPanel, AppearancePanel,
   // ToolsPanel, DataPanel as they land).
-  const DEFAULT_PANELS = { launch: LaunchDefaultsPanel, appearance: AppearancePanel, tools: ToolsPanel, data: DataPanel };
+  const DEFAULT_PANELS = { launch: LaunchDefaultsPanel, appearance: AppearancePanel, tools: ToolsPanel, data: DataPanel, ai: AIPanel };
   const panelFor = (id) => panels[id] ?? DEFAULT_PANELS[id] ?? null;
 
   const SECTIONS = [
@@ -27,6 +28,7 @@
     { id: 'appearance', label: 'Appearance', blurb: 'Density, app theme and report theme.' },
     { id: 'tools', label: 'Tools & engine', blurb: 'Engine and tool locations.' },
     { id: 'data', label: 'Data', blurb: 'Where run data lives.' },
+    { id: 'ai', label: 'AI', blurb: 'Language-model provider and key.' },
   ];
 
   const messageOf = (e) => e?.cause?.message ?? e?.message ?? String(e);

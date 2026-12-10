@@ -65,6 +65,16 @@ export const settingsApi = Object.freeze({
   setWindowTheme: (resolved) => call('Settings.SetWindowTheme', resolved),
 });
 
+// The AI panel and per-run consent. No call returns an API key.
+export const aiApi = Object.freeze({
+  keyStatus: (provider) => call('AI.KeyStatus', provider),
+  setKey: (provider, key) => call('AI.SetKey', provider, key),
+  clearKey: (provider) => call('AI.ClearKey', provider),
+  test: () => call('AI.Test'),
+  consent: (dir) => call('AI.Consent', dir),
+  setConsent: (dir, allow) => call('AI.SetConsent', dir, allow),
+});
+
 // Calls back with true/false each time the OS theme changes (Go forwards the
 // portal's ThemeChanged as app:system-theme {dark}). Returns the unsubscribe.
 export const onSystemTheme = (callback) => onEvent('app:system-theme', (payload) => callback(Boolean(payload?.dark)));

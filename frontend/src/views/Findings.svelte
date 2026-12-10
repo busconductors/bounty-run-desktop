@@ -1,6 +1,7 @@
 <script>
   // The Findings view bound to the real backend, for the run picked in Runs.
-  import { findingsApi, reportsApi } from '../lib/bridge/api.js';
+  import { aiApi, findingsApi, reportsApi } from '../lib/bridge/api.js';
+  import ConsentBar from '../lib/ai/ConsentBar.svelte';
   import FindingsScreen from '../lib/runs/FindingsScreen.svelte';
   import ReportFrame from '../lib/reports/ReportFrame.svelte';
 
@@ -8,11 +9,15 @@
 </script>
 
 <section class="view" data-view="findings-view">
-  <FindingsScreen dir={run?.dir ?? ''} api={findingsApi}>
-    {#snippet report()}<ReportFrame dir={run?.dir ?? ''} api={reportsApi} />{/snippet}
-  </FindingsScreen>
+  <ConsentBar dir={run?.dir ?? ''} api={aiApi} />
+  <div class="screen">
+    <FindingsScreen dir={run?.dir ?? ''} api={findingsApi}>
+      {#snippet report()}<ReportFrame dir={run?.dir ?? ''} api={reportsApi} />{/snippet}
+    </FindingsScreen>
+  </div>
 </section>
 
 <style>
-  .view { height: 100%; overflow: hidden; background: var(--bg-1); }
+  .view { height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-1); }
+  .screen { flex: 1; min-height: 0; }
 </style>
