@@ -2,6 +2,7 @@
 // service methods are called by fully qualified name (Wails v3 Call.ByName).
 // internal/bridge/services/services_test.go checks every name below exists.
 import { Call } from '@wailsio/runtime';
+import { onEvent } from './window.js';
 
 const PKG = 'github.com/busconductors/bounty-run-desktop/internal/bridge/services';
 
@@ -60,4 +61,10 @@ export const settingsApi = Object.freeze({
   info: () => call('Settings.Info'),
   openOutputs: () => call('Settings.OpenOutputs'),
   clearRefreshIPIntel: () => call('Settings.ClearRefreshIPIntel'),
+  systemDark: () => call('Settings.SystemDark'),
+  setWindowTheme: (resolved) => call('Settings.SetWindowTheme', resolved),
 });
+
+// Calls back with true/false each time the OS theme changes (Go forwards the
+// portal's ThemeChanged as app:system-theme {dark}). Returns the unsubscribe.
+export const onSystemTheme = (callback) => onEvent('app:system-theme', (payload) => callback(Boolean(payload?.dark)));

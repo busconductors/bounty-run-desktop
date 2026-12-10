@@ -361,3 +361,60 @@ func TestSettingsOpenOutputsAndClearRefresh(t *testing.T) {
 		t.Fatalf("not persisted: %v", err)
 	}
 }
+
+type fakeWindow struct {
+	dark bool
+	set  []string
+	err  error
+}
+
+func (f *fakeWindow) SystemDark() bool { return f.dark }
+func (f *fakeWindow) SetWindowTheme(r string) error {
+	f.set = append(f.set, r)
+	return f.err
+}
+
+func TestSettingsWindowTheme(t *testing.T) {
+	w := &fakeWindow{dark: false}
+	svc := &Settings{window: w}
+	if svc.SystemDark() {
+		t.Error("SystemDark ignored the window")
+	}
+	w.dark = true
+	if !svc.SystemDark() {
+		t.Error("SystemDark ignored the window")
+	}
+	for _, ok := range []string{"dark", "light"} {
+		if err := svc.SetWindowTheme(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	if !reflect.DeepEqual(w.set, []string{"dark", "light"}) {
+		t.Errorf("set = %v", w.set)
+	}
+	for _, bad := range []string{"", "system", "Dark", "blue"} {
+		if err := svc.SetWindowTheme(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if len(w.set) != 2 {
+		t.Errorf("invalid values reached the window: %v", w.set)
+	}
+	w.err = errors.New("boom")
+	if err := svc.SetWindowTheme("dark"); err == nil {
+		t.Error("window error swallowed")
+	}
+}
+
+func TestSettingsWindowThemeNilSafe(t *testing.T) {
+	svc := &Settings{}
+	if !svc.SystemDark() {
+		t.Error("nil window should report dark")
+	}
+	if err := svc.SetWindowTheme("light"); err != nil {
+		t.Errorf("valid value with nil window: %v", err)
+	}
+	if err := svc.SetWindowTheme("neon"); err == nil {
+		t.Error("invalid value accepted with nil window")
+	}
+}

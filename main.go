@@ -36,13 +36,13 @@ func main() {
 	if err != nil {
 		log.Printf("settings: %v", err)
 	}
-	app := shell.New(assets, root)
+	app := shell.New(assets, root, store.Get().App.Theme)
 	svc, err := runs.New(runs.Config{Root: root, Emitter: app.Emitter(), ToolDirs: store.ToolDirs})
 	if err != nil {
 		log.Fatal(err)
 	}
 	// The services' shutdown hook detaches runs; engines keep running.
-	app.Register(services.Bind(svc, catalog.New(catalog.Config{Root: svc.Root(), ToolDirs: store.ToolDirs}), store)...)
+	app.Register(services.Bind(svc, catalog.New(catalog.Config{Root: svc.Root(), ToolDirs: store.ToolDirs}), store, app)...)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

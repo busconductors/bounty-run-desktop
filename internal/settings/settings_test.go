@@ -169,7 +169,6 @@ func TestValidationTable(t *testing.T) {
 		{"bad density", func(s *Settings) { s.App.Density = "tiny" }, "app.density"},
 		{"bad theme", func(s *Settings) { s.App.PDFTheme = "blue" }, "app.pdfTheme"},
 		{"bad app theme", func(s *Settings) { s.App.Theme = "purple" }, "app.theme"},
-		{"system app theme not yet offered", func(s *Settings) { s.App.Theme = "system" }, "app.theme"},
 		{"relative tool dir", func(s *Settings) { s.Paths.ToolDirs = []string{"bin"} }, "paths.toolDirs"},
 		{"missing tool dir", func(s *Settings) { s.Paths.ToolDirs = []string{filepath.Join(good, "nope")} }, "paths.toolDirs"},
 		{"tool dir is file", func(s *Settings) { s.Paths.ToolDirs = []string{file} }, "paths.toolDirs"},
@@ -261,14 +260,21 @@ func TestLoadFillsMissingAppTheme(t *testing.T) {
 
 func TestLoadAndSaveKeepAppTheme(t *testing.T) {
 	st, path := newStore(t)
+	for _, theme := range []string{"system", "light", "dark"} {
+		s := Defaults()
+		s.App.Theme = theme
+		if _, err := st.Save(s); err != nil {
+			t.Fatalf("%s: %v", theme, err)
+		}
+		st2, err := Open(path)
+		if err != nil || st2.Get().App.Theme != theme {
+			t.Fatalf("reopen %s: %+v %v", theme, st2.Get().App, err)
+		}
+	}
 	s := Defaults()
 	s.App.Theme = "light"
 	if _, err := st.Save(s); err != nil {
 		t.Fatal(err)
-	}
-	st2, err := Open(path)
-	if err != nil || st2.Get().App.Theme != "light" {
-		t.Fatalf("reopen %+v %v", st2.Get().App, err)
 	}
 	if _, err := st.Reset(); err != nil {
 		t.Fatal(err)

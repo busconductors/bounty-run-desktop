@@ -267,6 +267,15 @@ type Settings struct {
 	open        func(path string) error
 	// onToolDirsChanged runs after a Save or Reset that changed the tool dirs.
 	onToolDirsChanged func()
+	// window reports the OS theme and paints the native window; may be nil.
+	window WindowTheme
+}
+
+// WindowTheme is the native-window side of the theme setting. The shell
+// implements it.
+type WindowTheme interface {
+	SystemDark() bool
+	SetWindowTheme(resolved string) error
 }
 
 // SettingsInfo is the read-only facts the Tools panel shows.
@@ -304,6 +313,27 @@ func (s *Settings) OpenOutputs() error {
 
 // ClearRefreshIPIntel turns the one-shot "refresh IP-intel on next run" off.
 func (s *Settings) ClearRefreshIPIntel() error { return s.store.SetRefreshIPIntel(false) }
+
+// SystemDark reports whether the OS prefers a dark theme. Without a window it
+// reports dark, the app's home theme.
+func (s *Settings) SystemDark() bool {
+	if s.window == nil {
+		return true
+	}
+	return s.window.SystemDark()
+}
+
+// SetWindowTheme sets the native window background for a resolved theme
+// ("dark" or "light"). Anything else is an error.
+func (s *Settings) SetWindowTheme(resolved string) error {
+	if resolved != "dark" && resolved != "light" {
+		return fmt.Errorf("window theme must be \"dark\" or \"light\", got %q", resolved)
+	}
+	if s.window == nil {
+		return nil
+	}
+	return s.window.SetWindowTheme(resolved)
+}
 
 // notifyIfToolDirsChanged fires the callback when the tool dirs differ from before.
 func (s *Settings) notifyIfToolDirsChanged(before []string) {
@@ -379,8 +409,8 @@ func marshalError(err error) []byte {
 	return b
 }
 
-// Bind returns the services to register with the application.
-func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store) []application.Service {
+// Bind returns the services to register with the application. window may be nil.
+func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window WindowTheme) []application.Service {
 	opts := application.ServiceOptions{MarshalError: marshalError}
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc}, opts),
@@ -388,7 +418,7 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store) []appl
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS}, opts),
 		application.NewServiceWithOptions(&Doctor{svc: doctor.New(cat)}, opts),
-		application.NewServiceWithOptions(&Settings{store: store, outputsRoot: svc.Root(), open: openWithOS, onToolDirsChanged: func() {
+		application.NewServiceWithOptions(&Settings{store: store, window: window, outputsRoot: svc.Root(), open: openWithOS, onToolDirsChanged: func() {
 			// Drop the stale report now, then re-check off the call path.
 			cat.InvalidateDoctor()
 			go func() { _, _ = cat.RecheckDoctor() }()

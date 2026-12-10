@@ -2,6 +2,7 @@
   // App preferences: the defaults new screens start with. The per-screen
   // density toggle stays a session override and is not persisted.
   import Segmented from '../ui/Segmented.svelte';
+  import { system } from '../theme.svelte.js';
 
   let { draft = $bindable(), errors = {}, onopendoctor = undefined } = $props();
 
@@ -10,6 +11,7 @@
     { id: 'compact', label: 'Compact' },
   ];
   const APP_THEMES = [
+    { id: 'system', label: 'System' },
     { id: 'dark', label: 'Dark' },
     { id: 'light', label: 'Light' },
   ];
@@ -29,6 +31,9 @@
   <div class="field">
     <span class="label">App theme</span>
     <Segmented options={APP_THEMES} bind:value={draft.app.theme} label="App theme" />
+    {#if draft.app.theme === 'system'}
+      <p class="hint">Following system: {system.dark ? 'Dark' : 'Light'}</p>
+    {/if}
     {#if errors['app.theme']}<p class="error">{errors['app.theme']}</p>{/if}
   </div>
 

@@ -119,6 +119,17 @@ describe('app.theme round-trip', () => {
     await waitFor(() => expect(prefs().theme).toBe('light'));
   });
 
+  test('Save sends system and keeps it', async () => {
+    const api = { get: vi.fn(async () => fresh()), save: vi.fn(async (v) => v) };
+    await openAppearance(api);
+    await pick('System');
+    await fireEvent.click(button('Save'));
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(api.save.mock.calls[0][0].app.theme).toBe('system');
+    await waitFor(() => expect(prefs().theme).toBe('system'));
+    expect(checked('System')).toBe('true');
+  });
+
   test('Discard reverts the theme choice', async () => {
     await openAppearance({ get: vi.fn(async () => fresh()) });
     await pick('Light');

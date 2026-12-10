@@ -36,7 +36,7 @@ var (
 	intensities = []string{"passive", "active", "intrusive"}
 	densities   = []string{"comfortable", "compact"}
 	pdfThemes   = []string{"light", "dark"}
-	themes      = []string{"dark", "light"} // "system" joins once the shell can resolve it
+	themes      = []string{"system", "dark", "light"}
 	severities  = []string{"info", "low", "medium", "high", "critical"}
 )
 
