@@ -173,3 +173,44 @@ func TestReportsFillNarratives(t *testing.T) {
 	noKeyOnDisk(t, root)
 	noKeyOnDisk(t, dir)
 }
+
+// twoRuns makes two run directories of one target under a fresh root.
+func twoRuns(t *testing.T) (*runs.Service, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	svc, err := runs.New(runs.Config{Root: root, Emitter: nopEmitter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := filepath.Join(root, "ex.com", "20250101-000000")
+	newer := filepath.Join(root, "ex.com", "20250201-000000")
+	for _, d := range []string{older, newer} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return svc, older, newer
+}
+
+func TestRunsDiffNeedsNoAI(t *testing.T) {
+	svc, older, newer := twoRuns(t)
+	var argv []string
+	r := &Runs{svc: svc, engine: func(args ...string) ([]byte, error) {
+		argv = args
+		return []byte(`{"target_a":"ex.com","target_b":"ex.com","new":[],"resolved":[],"persisting":[],"severity_changed":[]}`), nil
+	}}
+	// No settings store, no consent: the diff must not touch either.
+	res, err := r.Diff(newer, older)
+	if err != nil || res.TargetA != "ex.com" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(argv) != 4 || argv[1] != older || argv[2] != newer {
+		t.Fatalf("argv = %q", argv)
+	}
+	argv = nil
+	for _, bad := range [][2]string{{older, "/etc"}, {"/etc", newer}} {
+		if _, err := r.Diff(bad[0], bad[1]); err == nil || argv != nil {
+			t.Fatal("a dir outside the outputs root was compared")
+		}
+	}
+}

@@ -3,6 +3,7 @@
   // the backend says the list changed.
   import { runsApi } from '../lib/bridge/api.js';
   import { onEvent } from '../lib/bridge/window.js';
+  import DiffView from '../lib/runs/DiffView.svelte';
   import RunsTable from '../lib/runs/RunsTable.svelte';
   import { sanitizeText } from '../lib/monitor/text.js';
 
@@ -10,6 +11,7 @@
 
   let runs = $state.raw([]);
   let error = $state('');
+  let compared = $state.raw(null); // two run dirs, or null
 
   $effect(() => {
     let live = true;
@@ -28,7 +30,8 @@
 
 <section class="view" data-view="runs">
   {#if error}<p class="error" role="alert">Could not list runs: {error}</p>{/if}
-  <RunsTable {runs} {onopen} />
+  <RunsTable {runs} {onopen} oncompare={(dirs) => (compared = dirs)} />
+  {#if compared}<DiffView dirs={compared} api={runsApi} onclose={() => (compared = null)} />{/if}
 </section>
 
 <style>

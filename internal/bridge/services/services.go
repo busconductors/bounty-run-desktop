@@ -245,9 +245,11 @@ func openWithOS(path string) error {
 // Runs exposes run control and streaming.
 type Runs struct {
 	svc *runs.Service
-	// For Explain.
+	// For Explain and the retest letter.
 	store  *settings.Store
 	doctor func() (doctor.Report, error)
+	// For Diff.
+	engine reports.Engine
 }
 
 // ListRuns returns every run, running ones first.
@@ -274,6 +276,26 @@ func (r *Runs) HardKill(dir string) error { return r.svc.HardKill(dir) }
 
 // EngineLogTail returns the sanitized last n lines of the run's engine.log.
 func (r *Runs) EngineLogTail(dir string, n int) string { return r.svc.EngineLogTail(dir, n) }
+
+// diffRuns validates both directories and compares them.
+func (r *Runs) diffRuns(dirA, dirB string) (older, newer string, diff runs.DiffResult, err error) {
+	if dirA, err = r.svc.RunDir(dirA); err != nil {
+		return "", "", diff, err
+	}
+	if dirB, err = r.svc.RunDir(dirB); err != nil {
+		return "", "", diff, err
+	}
+	older, newer = runs.OrderRuns(dirA, dirB)
+	diff, err = runs.Diff(r.engine, older, newer)
+	return older, newer, diff, err
+}
+
+// Diff compares two runs of one target, given in either order. It is the
+// engine's own comparison: no AI, and no consent needed.
+func (r *Runs) Diff(dirA, dirB string) (runs.DiffResult, error) {
+	_, _, diff, err := r.diffRuns(dirA, dirB)
+	return diff, err
+}
 
 // ServiceShutdown detaches every run when the app quits. Engines keep running.
 func (r *Runs) ServiceShutdown() error {
@@ -441,7 +463,7 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc, store: store}, opts),
 		application.NewServiceWithOptions(&AI{store: store, runDir: svc.RunDir}, opts),
-		application.NewServiceWithOptions(&Runs{svc: svc, store: store, doctor: tools.Report}, opts),
+		application.NewServiceWithOptions(&Runs{svc: svc, store: store, doctor: tools.Report, engine: cat.Engine}, opts),
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir), store: store, runDir: svc.RunDir, tracker: track}, opts),
 		application.NewServiceWithOptions(&Tracker{runDir: svc.RunDir, tracker: track}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS, engine: cat.Engine, store: store}, opts),

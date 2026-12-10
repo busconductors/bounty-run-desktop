@@ -2,13 +2,18 @@
   // Run history: status filter tabs, sortable columns, one row per run. The
   // default order is running runs first, then newest first. Every cell is
   // engine text, rendered as text. runs: runstore.Run JSON (Info, Status,
-  // CurrentStage, Elapsed in ns, Sev).
+  // CurrentStage, Elapsed in ns, Sev). With oncompare, "Compare runs" turns a
+  // row click into a pick: two runs of one target call oncompare(dirs).
+  import Button from '../ui/Button.svelte';
   import Tabs from '../ui/Tabs.svelte';
   import { SORT_GLYPH, STATUS_GLYPH, statusClass } from '../monitor/glyphs.js';
   import { SEVERITIES } from '../monitor/store.svelte.js';
   import { elapsed, grouped, sanitizeText } from '../monitor/text.js';
 
-  let { runs, onopen } = $props();
+  let { runs, onopen, oncompare = undefined } = $props();
+
+  let comparing = $state(false);
+  let picked = $state.raw(null); // the first run of a comparison, or null
 
   const STATUSES = ['running', 'ok', 'cancelled', 'failed', 'crashed', 'incompatible'];
   const LABELS = { running: 'Running', ok: 'OK', cancelled: 'Cancelled', failed: 'Failed', crashed: 'Crashed', incompatible: 'Incompatible' };
@@ -33,6 +38,7 @@
         i,
         dir: String(r?.Info?.Dir ?? ''),
         target: sanitizeText(r?.Info?.Target) || '(unknown target)',
+        rawTarget: String(r?.Info?.Target ?? ''),
         started: Date.parse(r?.Info?.Started) || 0,
         status: String(r?.Status ?? ''),
         stage: sanitizeText(r?.CurrentStage),
@@ -93,10 +99,30 @@
       .map((k) => `${grouped(sev[k])} ${k.slice(0, 4)}`)
       .join(' · ');
 
+  // A running run's findings are not final, and only one target compares.
+  const unpickable = (r) => r.status === 'running' || !r.rawTarget || (picked !== null && picked.rawTarget !== r.rawTarget);
+
+  function toggleCompare() {
+    comparing = !comparing;
+    picked = null;
+  }
+
+  function choose(r) {
+    if (!comparing) onopen(r.raw);
+    else if (unpickable(r)) return;
+    else if (picked === null) picked = r;
+    else if (picked.dir === r.dir) picked = null;
+    else {
+      const dirs = [picked.dir, r.dir];
+      toggleCompare();
+      oncompare(dirs);
+    }
+  }
+
   function onkeydown(event, r) {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
-    onopen(r.raw);
+    choose(r);
   }
 </script>
 
@@ -104,6 +130,11 @@
   <div class="pane-head">
     <h2 class="pane-title">Runs</h2>
     <Tabs {tabs} bind:value={filter} label="Filter by status" />
+    {#if oncompare}
+      <span class="pane-spacer"></span>
+      {#if comparing}<span class="pane-count">{picked ? 'Pick another run of this target' : 'Pick two runs of one target'}</span>{/if}
+      <span class="compare"><Button onclick={toggleCompare}>{comparing ? 'Cancel compare' : 'Compare runs'}</Button></span>
+    {/if}
   </div>
   <div class="table" role="grid" aria-label="Runs" aria-rowcount={rows.length + 1}>
     <div class="tr thead" role="row">
@@ -131,7 +162,11 @@
           tabindex="0"
           data-run={r.dir}
           data-status={r.status}
-          onclick={() => onopen(r.raw)}
+          class:picked={comparing && picked?.dir === r.dir}
+          class:unpickable={comparing && unpickable(r)}
+          aria-selected={comparing ? picked?.dir === r.dir : undefined}
+          aria-disabled={comparing ? unpickable(r) : undefined}
+          onclick={() => choose(r)}
           onkeydown={(e) => onkeydown(e, r)}
         >
           <span class="td status" role="cell">
@@ -198,5 +233,8 @@
   .st-failed { --st: var(--st-failed); }
   .st-cancelled { --st: var(--tx-mid); }
   .st-warning { --st: var(--sev-medium); }
+  .compare { align-self: center; display: inline-flex; }
+  .row.picked { background: var(--bg-4); }
+  .row.unpickable { cursor: default; opacity: 0.45; }
   .empty { margin: 0; padding: var(--s3); color: var(--tx-lo); }
 </style>
