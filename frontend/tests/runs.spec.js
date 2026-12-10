@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import RunsTable from '../src/lib/runs/RunsTable.svelte';
+import { resetSettingsStore, settings } from '../src/lib/settings/store.svelte.js';
 import FindingsScreen from '../src/lib/runs/FindingsScreen.svelte';
 
 // Shapes match runstore.Run's JSON (core/runstore): no json tags, Elapsed in ns.
@@ -74,6 +75,15 @@ const RESULT = {
 };
 
 describe('FindingsScreen', () => {
+  afterEach(resetSettingsStore);
+
+  test('starts at the saved default density', async () => {
+    settings.value = { app: { density: 'compact', pdfTheme: 'light' } };
+    render(FindingsScreen, { dir: '/out/a/1', api: { get: vi.fn(async () => RESULT) } });
+    await waitFor(() => expect(document.querySelectorAll('[data-finding]').length).toBe(2));
+    expect(screen.getByRole('button', { name: 'Compact' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   test('lists findings and filters by severity', async () => {
     const api = { get: vi.fn(async () => RESULT) };
     render(FindingsScreen, { dir: '/out/a/1', api });

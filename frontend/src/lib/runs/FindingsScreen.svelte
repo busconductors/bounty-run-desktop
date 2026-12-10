@@ -7,6 +7,7 @@
   import FindingsTable from '../monitor/FindingsTable.svelte';
   import { sevKey } from '../monitor/store.svelte.js';
   import { sanitizeText } from '../monitor/text.js';
+  import { prefs } from '../settings/store.svelte.js';
   import Button from '../ui/Button.svelte';
 
   let { dir = '', api, report = undefined, retryMs = 1000, maxRetries = 30 } = $props();
@@ -15,7 +16,8 @@
   let error = $state('');
   let loading = $state(false);
   let selected = $state(0);
-  let density = $state('comfortable');
+  // Starts from the saved default; the toggle is a session override.
+  let density = $state(prefs().density);
   let gaveUp = $state(false);
   let attempt = $state(0);
 

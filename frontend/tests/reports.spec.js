@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { resetSettingsStore, settings } from '../src/lib/settings/store.svelte.js';
 import ReportFrame from '../src/lib/reports/ReportFrame.svelte';
 
 afterEach(cleanup);
@@ -12,6 +13,20 @@ const api = (info) => ({
 });
 
 describe('ReportFrame', () => {
+  afterEach(resetSettingsStore);
+
+  test('primary export follows the saved PDF theme', async () => {
+    settings.value = { app: { density: 'comfortable', pdfTheme: 'dark' } };
+    const a = api({ html: true, markdown: [] });
+    render(ReportFrame, { dir: DIR, api: a });
+    const primary = await screen.findByRole('button', { name: 'Export PDF (Dark)' });
+    expect(primary.getAttribute('title')).toMatch(/Dark PDF/);
+    expect(screen.getByRole('button', { name: 'Export PDF (Light)' })).toBeTruthy();
+    await fireEvent.click(primary);
+    await waitFor(() => expect(a.openExternal).toHaveBeenCalledWith(DIR, 'report.pdf'));
+    expect(a.exportPDF).toHaveBeenCalledWith(DIR, 'dark');
+  });
+
   test('iframe sandbox lacks allow-same-origin', async () => {
     render(ReportFrame, { dir: DIR, api: api({ html: true, markdown: [] }) });
     const frame = await waitFor(() => {

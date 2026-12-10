@@ -8,13 +8,14 @@
   import Button from '../ui/Button.svelte';
   import { settingsApi } from '../bridge/api.js';
   import LaunchDefaultsPanel from './LaunchDefaultsPanel.svelte';
+  import AppearancePanel from './AppearancePanel.svelte';
   import { applySaved, loadSettings, settings } from './store.svelte.js';
 
   let { api = settingsApi, onopendoctor = undefined, panels = {} } = $props();
 
   // Section id -> panel component (LaunchDefaultsPanel, AppearancePanel,
   // ToolsPanel, DataPanel as they land).
-  const DEFAULT_PANELS = { launch: LaunchDefaultsPanel };
+  const DEFAULT_PANELS = { launch: LaunchDefaultsPanel, appearance: AppearancePanel };
   const panelFor = (id) => panels[id] ?? DEFAULT_PANELS[id] ?? null;
 
   const SECTIONS = [

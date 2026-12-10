@@ -8,11 +8,16 @@
   //        openExternal(dir, name), exportPDF(dir, theme) -> path }
   import Button from '../ui/Button.svelte';
   import { sanitizeText } from '../monitor/text.js';
+  import { prefs } from '../settings/store.svelte.js';
 
   let { dir = '', api } = $props();
 
   let info = $state.raw(null);
   let error = $state('');
+  // The saved default theme gets the primary button; the other theme stays one click away.
+  const main = $derived(prefs().pdfTheme === 'dark' ? 'dark' : 'light');
+  const other = $derived(main === 'dark' ? 'light' : 'dark');
+  const cap = (t) => t[0].toUpperCase() + t.slice(1);
   let exporting = $state(''); // theme being exported, or ''
 
   $effect(() => {
@@ -74,11 +79,11 @@
           <Button onclick={() => openExternal(name)} title="Open in the default app">Open {name}</Button>
         {/each}
         {#if info.html}
-          <Button variant="primary" disabled={exporting} onclick={() => exportPDF('light')} title="Export the report to a Light PDF and open it">
-            {exporting === 'light' ? 'Exporting PDF…' : 'Export PDF (Light)'}
+          <Button variant="primary" disabled={exporting} onclick={() => exportPDF(main)} title="Export the report to a {cap(main)} PDF and open it">
+            {exporting === main ? 'Exporting PDF…' : `Export PDF (${cap(main)})`}
           </Button>
-          <Button disabled={exporting} onclick={() => exportPDF('dark')} title="Export the report to a Dark PDF and open it">
-            {exporting === 'dark' ? 'Exporting PDF…' : 'Export PDF (Dark)'}
+          <Button disabled={exporting} onclick={() => exportPDF(other)} title="Export the report to a {cap(other)} PDF and open it">
+            {exporting === other ? 'Exporting PDF…' : `Export PDF (${cap(other)})`}
           </Button>
         {/if}
         {#if info.pdf}

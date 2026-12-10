@@ -11,6 +11,7 @@
   import StageList from './StageList.svelte';
   import { MonitorSession, stageRows } from './store.svelte.js';
   import { elapsed, sanitizeText } from './text.js';
+  import { prefs } from '../settings/store.svelte.js';
 
   let { run = null, api, stages = async () => [], on, onselect = () => {}, onstatus = () => {} } = $props();
 
@@ -18,7 +19,8 @@
   // svelte-ignore state_referenced_locally
   const session = new MonitorSession({ api, on });
   let catalog = $state.raw([]);
-  let density = $state('comfortable');
+  // Starts from the saved default; the toggle is a session override.
+  let density = $state(prefs().density);
   let selected = $state(0);
   let runs = $state.raw([]);
   let listError = $state('');

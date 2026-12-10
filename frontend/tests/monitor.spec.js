@@ -6,6 +6,7 @@ import { tick } from 'svelte';
 import LogConsole from '../src/lib/monitor/LogConsole.svelte';
 import MonitorScreen from '../src/lib/monitor/MonitorScreen.svelte';
 import StageList from '../src/lib/monitor/StageList.svelte';
+import { resetSettingsStore, settings } from '../src/lib/settings/store.svelte.js';
 import SeverityChip from '../src/lib/ui/SeverityChip.svelte';
 import { MonitorSession, applyBatch, createRunState, stageRows } from '../src/lib/monitor/store.svelte.js';
 
@@ -116,6 +117,7 @@ const logLines = () => document.querySelectorAll('[data-log-line]');
 
 afterEach(() => {
   cleanup();
+  resetSettingsStore();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -424,5 +426,15 @@ describe('monitor', () => {
     await settle();
     await fireEvent.click(screen.getByRole('button', { name: /acme\.com/i }));
     expect(onselect).toHaveBeenCalledWith({ dir: DIR });
+  });
+
+  test('starts at the saved default density', async () => {
+    const { container, unmount } = await renderMonitor();
+    expect(container.querySelector('.monitor.compact')).toBeNull();
+    unmount();
+    settings.value = { app: { density: 'compact', pdfTheme: 'light' } };
+    await renderMonitor();
+    expect(document.querySelector('.monitor.compact')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Compact' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
