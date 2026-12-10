@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 
 	"github.com/busconductors/bounty-run-desktop/internal/ai"
 	"github.com/busconductors/bounty-run-desktop/internal/ai/features"
@@ -48,6 +50,11 @@ func (r *Reports) FillNarratives(ctx context.Context, dir string) (features.Narr
 	dir, err := r.runDir(dir)
 	if err != nil {
 		return features.NarrativeResult{}, err
+	}
+	// Without it the report cannot be rebuilt, so the text would be paid for
+	// and never shown.
+	if _, err := os.Stat(filepath.Join(dir, "run_state.json")); err != nil {
+		return features.NarrativeResult{}, errors.New("this run has no run_state.json: it has not finished, or it predates report regeneration")
 	}
 	found, err := findings.New(r.runDir).GetFindings(dir)
 	if err != nil {

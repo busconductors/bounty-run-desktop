@@ -247,3 +247,25 @@ func TestRunsDraftRetest(t *testing.T) {
 	}
 	noKeyOnDisk(t, newer)
 }
+
+// A run whose report cannot be rebuilt is refused before anything is paid for.
+func TestReportsFillNarrativesNeedsRunState(t *testing.T) {
+	store, root, bodies := featureFixture(t, `{"results":[{"template":"exposed-x","description":"","impact":"i","remediation":"r"}]}`)
+	dir := t.TempDir()
+	findingRun(t, dir)
+	if err := os.Remove(filepath.Join(dir, "run_state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ai.WriteConsent(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "findings.json"),
+		[]byte(`[{"severity":"high","template":"exposed-x","name":"X","host":"ex.com","url":"https://ex.com/"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Reports{store: store, root: root, runDir: func(string) (string, error) { return dir, nil },
+		engine: func(...string) ([]byte, error) { return nil, errors.New("run predates report regeneration") }}
+	if _, err := r.FillNarratives(context.Background(), dir); err == nil || len(*bodies) != 0 {
+		t.Fatalf("%d requests, %v", len(*bodies), err)
+	}
+}
