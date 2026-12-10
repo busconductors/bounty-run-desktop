@@ -439,3 +439,26 @@ func TestSettingsSaveRejectsKeyFields(t *testing.T) {
 		t.Fatal("a key field was accepted")
 	}
 }
+
+func TestReportsRegenerate(t *testing.T) {
+	var got []string
+	r := &Reports{
+		runDir: func(dir string) (string, error) {
+			if dir != "ok" {
+				return "", errors.New("not a run directory")
+			}
+			return "/abs/run", nil
+		},
+		engine: func(args ...string) ([]byte, error) {
+			got = args
+			return []byte(`{"ok":true,"outputs":["/abs/run/summary.html"]}`), nil
+		},
+	}
+	if _, err := r.Regenerate("/etc"); err == nil || got != nil {
+		t.Fatalf("outside dir reached the engine: %v %q", err, got)
+	}
+	out, err := r.Regenerate("ok")
+	if err != nil || len(out) != 1 || len(got) != 3 || got[1] != "/abs/run" {
+		t.Fatalf("regenerate: %q %v (args %q)", out, err, got)
+	}
+}

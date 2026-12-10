@@ -108,6 +108,17 @@ type Reports struct {
 	root   string
 	runDir func(dir string) (string, error)
 	open   func(path string) error
+	engine reports.Engine
+}
+
+// Regenerate rebuilds the report of the run in dir from its saved state,
+// picking up or dropping any AI sidecars.
+func (r *Reports) Regenerate(dir string) ([]string, error) {
+	dir, err := r.runDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	return reports.Regenerate(r.engine, dir)
 }
 
 // Available returns which report files the run in dir has.
@@ -419,7 +430,7 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window
 		application.NewServiceWithOptions(&AI{store: store, runDir: svc.RunDir}, opts),
 		application.NewServiceWithOptions(&Runs{svc: svc}, opts),
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
-		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS}, opts),
+		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS, engine: cat.Engine}, opts),
 		application.NewServiceWithOptions(&Doctor{svc: doctor.New(cat)}, opts),
 		application.NewServiceWithOptions(&Settings{store: store, window: window, outputsRoot: svc.Root(), open: openWithOS, onToolDirsChanged: func() {
 			// Drop the stale report now, then re-check off the call path.

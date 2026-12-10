@@ -63,6 +63,7 @@ const (
 	maxStderrBytes  = 8 << 10
 	introspectLimit = 30 * time.Second
 	doctorLimit     = 120 * time.Second // ~20 tools, each probe capped at 3 s
+	reportLimit     = 5 * time.Minute   // a large run re-renders slowly
 	maxTitleBytes   = 120
 
 	// doctorPreviewWait is the longest Preview waits for a running tool check
@@ -291,6 +292,15 @@ func (c *Catalog) Setup(args []string) error {
 		return fmt.Errorf("engine setup: %w", err)
 	}
 	return nil
+}
+
+// Engine runs the engine with args through Config.Exec and returns its stdout.
+func (c *Catalog) Engine(args ...string) ([]byte, error) {
+	bin, err := c.engineBin()
+	if err != nil {
+		return nil, err
+	}
+	return c.exec(bin, args...)
 }
 
 // Stages returns the engine's stages in pipeline order.
@@ -798,6 +808,9 @@ func runEngine(env []string, bin string, args ...string) ([]byte, error) {
 	}
 	if len(args) > 0 && args[0] == "setup" {
 		limit = setupLimit
+	}
+	if len(args) > 0 && args[0] == "report" {
+		limit = reportLimit
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()

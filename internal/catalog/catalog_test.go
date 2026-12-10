@@ -716,3 +716,16 @@ func TestInvalidateDoctorForcesFreshCheck(t *testing.T) {
 		t.Fatalf("after invalidate: calls = %d (one check = %d) err %v", n.Load(), first, err)
 	}
 }
+
+func TestEnginePassesArgsToExec(t *testing.T) {
+	var gotBin string
+	var got []string
+	c := New(Config{EngineBin: "/opt/engine", Exec: func(bin string, args ...string) ([]byte, error) {
+		gotBin, got = bin, args
+		return []byte("out"), nil
+	}})
+	out, err := c.Engine("report", "/r", "--json")
+	if err != nil || string(out) != "out" || gotBin != "/opt/engine" || len(got) != 3 || got[0] != "report" {
+		t.Fatalf("out=%q err=%v bin=%q args=%q", out, err, gotBin, got)
+	}
+}
