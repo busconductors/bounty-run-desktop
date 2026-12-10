@@ -24,7 +24,7 @@ func intp(n int) *int { return &n }
 
 func TestDefaults(t *testing.T) {
 	d := Defaults()
-	if d.Schema != 1 || d.Launch.Preset != "standard" || d.Launch.Intensity != "intrusive" ||
+	if d.Schema != 2 || d.Launch.Preset != "standard" || d.Launch.Intensity != "intrusive" ||
 		d.App.Density != "comfortable" || d.App.PDFTheme != "light" || d.App.Theme != "dark" || d.Paths.ToolDirs == nil {
 		t.Fatalf("defaults = %+v", d)
 	}
@@ -130,7 +130,7 @@ func TestEmptyEnumsNormalizeToDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Launch.Preset != "standard" || got.Launch.Intensity != "intrusive" || got.App.Density != "comfortable" || got.App.PDFTheme != "light" || got.App.Theme != "dark" || got.Schema != 1 {
+	if got.Launch.Preset != "standard" || got.Launch.Intensity != "intrusive" || got.App.Density != "comfortable" || got.App.PDFTheme != "light" || got.App.Theme != "dark" || got.Schema != 2 {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -328,10 +328,10 @@ func TestCorruptFileGivesDefaultsAndError(t *testing.T) {
 
 func TestFutureSchemaNotOverwrittenByOpen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	doc := `{"schema":2,"launch":{"Threads":3}}`
+	doc := `{"schema":3,"launch":{"Threads":3}}`
 	_ = os.WriteFile(path, []byte(doc), 0o600)
 	st, err := Open(path)
-	if err == nil || !strings.Contains(err.Error(), "schema 2") {
+	if err == nil || !strings.Contains(err.Error(), "schema 3") {
 		t.Fatalf("err = %v", err)
 	}
 	if !reflect.DeepEqual(st.Get(), Defaults()) {

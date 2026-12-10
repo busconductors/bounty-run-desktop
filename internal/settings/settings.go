@@ -1,5 +1,5 @@
 // Package settings persists the app's user settings (launch defaults, app
-// preferences, tool directories) to a JSON file in the user config dir.
+// preferences, tool directories, AI provider) to a JSON file in the user config dir.
 //
 // Secrets are never stored: there is no Headers field, and a proxy is saved
 // only without credentials. The package has no Wails dependency.
@@ -22,7 +22,7 @@ import (
 )
 
 // SchemaVersion is the settings.json schema this build reads and writes.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 const (
 	maxToolDirs  = 16
@@ -47,6 +47,7 @@ type Settings struct {
 	App    App    `json:"app"`
 	Paths  Paths  `json:"paths"`
 	Data   Data   `json:"data"`
+	AI     AI     `json:"ai"`
 }
 
 // Launch holds the defaults that pre-fill the Launch form. Zero means the
@@ -98,6 +99,7 @@ func Defaults() Settings {
 		Launch: Launch{Preset: "standard", Intensity: "intrusive"},
 		App:    App{Density: "comfortable", PDFTheme: "light", Theme: "dark"},
 		Paths:  Paths{ToolDirs: []string{}},
+		AI:     defaultAI(),
 	}
 }
 
@@ -176,6 +178,7 @@ func Validate(s Settings) (Settings, error) {
 	}
 	l.NucleiSeverity = severityCSV(f, l.NucleiSeverity)
 	s.Paths.ToolDirs = toolDirs(f, s.Paths.ToolDirs)
+	s.AI = validateAI(f, s.AI)
 
 	if len(f) > 0 {
 		return s, &ValidationError{Fields: f}
@@ -359,6 +362,8 @@ func repair(s Settings, ve *ValidationError) Settings {
 	lv, dv := reflect.ValueOf(&s.Launch).Elem(), reflect.ValueOf(def.Launch)
 	for key := range ve.Fields {
 		switch {
+		case strings.HasPrefix(key, "ai."):
+			s.AI = def.AI // reset whole: the fields only make sense together
 		case key == "paths.toolDirs":
 			s.Paths.ToolDirs = []string{}
 		case key == "app.density":

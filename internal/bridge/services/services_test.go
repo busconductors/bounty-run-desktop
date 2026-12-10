@@ -275,13 +275,13 @@ func TestSettingsServiceSaveGet(t *testing.T) {
 	}
 	s := svc.Get()
 	s.Launch.Threads = 6
-	saved, err := svc.Save(s)
+	saved, err := svc.Save(payload(t, s))
 	if err != nil || saved.Launch.Threads != 6 || svc.Get().Launch.Threads != 6 {
 		t.Fatalf("Save = %+v, %v", saved, err)
 	}
 
 	s.Launch.Proxy = "http://u:p@127.0.0.1:1"
-	_, err = svc.Save(s)
+	_, err = svc.Save(payload(t, s))
 	var info ErrorInfo
 	if jerr := json.Unmarshal(marshalError(err), &info); jerr != nil {
 		t.Fatal(jerr)
@@ -306,18 +306,18 @@ func TestSettingsToolDirsCallbackAndInfo(t *testing.T) {
 	svc := &Settings{store: store, onToolDirsChanged: func() { calls++ }}
 	s := svc.Get()
 	s.Launch.Threads = 3
-	if _, err := svc.Save(s); err != nil || calls != 0 {
+	if _, err := svc.Save(payload(t, s)); err != nil || calls != 0 {
 		t.Fatalf("unchanged dirs: calls %d err %v", calls, err)
 	}
 	s.Paths.ToolDirs = []string{t.TempDir()}
-	if _, err := svc.Save(s); err != nil || calls != 1 {
+	if _, err := svc.Save(payload(t, s)); err != nil || calls != 1 {
 		t.Fatalf("changed dirs: calls %d err %v", calls, err)
 	}
-	if _, err := svc.Save(s); err != nil || calls != 1 {
+	if _, err := svc.Save(payload(t, s)); err != nil || calls != 1 {
 		t.Fatalf("same dirs again: calls %d err %v", calls, err)
 	}
 	s.Paths.ToolDirs = []string{"relative"}
-	if _, err := svc.Save(s); err == nil || calls != 1 {
+	if _, err := svc.Save(payload(t, s)); err == nil || calls != 1 {
 		t.Fatalf("invalid save: calls %d err %v", calls, err)
 	}
 	if _, err := svc.Reset(); err != nil || calls != 2 {
@@ -350,7 +350,7 @@ func TestSettingsOpenOutputsAndClearRefresh(t *testing.T) {
 	}
 	s := svc.Get()
 	s.Data.RefreshIPIntelNextRun = true
-	if _, err := svc.Save(s); err != nil || !svc.Get().Data.RefreshIPIntelNextRun {
+	if _, err := svc.Save(payload(t, s)); err != nil || !svc.Get().Data.RefreshIPIntelNextRun {
 		t.Fatalf("save: %v", err)
 	}
 	if err := svc.ClearRefreshIPIntel(); err != nil || svc.Get().Data.RefreshIPIntelNextRun {
@@ -416,5 +416,26 @@ func TestSettingsWindowThemeNilSafe(t *testing.T) {
 	}
 	if err := svc.SetWindowTheme("neon"); err == nil {
 		t.Error("invalid value accepted with nil window")
+	}
+}
+
+// payload is the JSON the frontend would send for s.
+func payload(t *testing.T, s settings.Settings) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestSettingsSaveRejectsKeyFields(t *testing.T) {
+	store, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Settings{store: store}
+	if _, err := svc.Save(json.RawMessage(`{"ai":{"apiKey":"sk-leak"}}`)); err == nil {
+		t.Fatal("a key field was accepted")
 	}
 }

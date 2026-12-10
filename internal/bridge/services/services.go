@@ -348,11 +348,13 @@ func (s *Settings) Get() settings.Settings { return s.store.Get() }
 // Defaults returns the built-in defaults, for "restore defaults" previews.
 func (s *Settings) Defaults() settings.Settings { return settings.Defaults() }
 
-// Save validates and persists v, returning the normalized value. Invalid
-// fields come back as a "validation" ErrorInfo with Fields set.
-func (s *Settings) Save(v settings.Settings) (settings.Settings, error) {
+// Save validates and persists a settings.Settings document, returning the
+// normalized value. Invalid fields come back as a "validation" ErrorInfo with
+// Fields set. It takes the raw payload so that one carrying a credential field
+// is rejected rather than silently trimmed.
+func (s *Settings) Save(raw json.RawMessage) (settings.Settings, error) {
 	before := s.store.ToolDirs()
-	out, err := s.store.Save(v)
+	out, err := s.store.SaveJSON(raw)
 	if err == nil {
 		s.notifyIfToolDirsChanged(before)
 	}
