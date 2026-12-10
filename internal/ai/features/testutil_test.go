@@ -20,6 +20,10 @@ type fakeVenice struct {
 	reply  string
 	status int
 	url    string
+	// answer, when set, replies from the request's messages instead of reply.
+	answer func(prompt string) string
+	// tokens, when set, is the completion usage reported.
+	tokens int
 }
 
 func newFakeVenice(t *testing.T, reply string) *fakeVenice {
@@ -31,9 +35,13 @@ func newFakeVenice(t *testing.T, reply string) *fakeVenice {
 		defer f.mu.Unlock()
 		f.bodies = append(f.bodies, string(b))
 		w.WriteHeader(f.status)
+		reply := f.reply
+		if f.answer != nil {
+			reply = f.answer(messagesOf(b))
+		}
 		out, _ := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"message": map[string]any{"content": f.reply}}},
-			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5},
+			"choices": []any{map[string]any{"message": map[string]any{"content": reply}}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": max(5, f.tokens)},
 		})
 		_, _ = w.Write(out)
 	}))
@@ -46,6 +54,19 @@ func (f *fakeVenice) calls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.bodies)
+}
+
+// messagesOf joins the message texts of a request body.
+func messagesOf(body []byte) string {
+	var req struct {
+		Messages []struct{ Content string }
+	}
+	_ = json.Unmarshal(body, &req)
+	all := ""
+	for _, m := range req.Messages {
+		all += m.Content + "\n"
+	}
+	return all
 }
 
 // prompt returns the text of every message of the last request.

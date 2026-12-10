@@ -100,6 +100,7 @@ type scanState struct {
 }
 
 type scanCluster struct {
+	FPs      []string `json:"fps"`
 	Title    string   `json:"title"`
 	Template string   `json:"template"`
 	Severity string   `json:"severity"`
