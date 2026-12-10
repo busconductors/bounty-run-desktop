@@ -9,8 +9,11 @@
   import { sanitizeText } from '../monitor/text.js';
   import { prefs } from '../settings/store.svelte.js';
   import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
+  import SubmissionDrawer from './SubmissionDrawer.svelte';
 
-  let { dir = '', api, report = undefined, retryMs = 1000, maxRetries = 30 } = $props();
+  // submissions: SubmissionDrawer's api; without it no draft is offered.
+  let { dir = '', api, report = undefined, submissions = undefined, retryMs = 1000, maxRetries = 30 } = $props();
 
   let result = $state.raw(null);
   let error = $state('');
@@ -20,6 +23,9 @@
   let density = $state(prefs().density);
   let gaveUp = $state(false);
   let attempt = $state(0);
+  // The finding whose draft is open, and the model choice per selected row.
+  let drafting = $state.raw(null);
+  let useCritical = $state(false);
 
   $effect(() => {
     const target = dir;
@@ -28,6 +34,7 @@
     gaveUp = false;
     error = '';
     selected = 0;
+    drafting = null;
     if (!target) return;
     let live = true;
     let timer = 0;
@@ -77,6 +84,11 @@
     return c;
   });
   const current = $derived(rows.find((f) => f.seq === selected) ?? null);
+  const severe = $derived(current?.sev === 'critical' || current?.sev === 'high');
+  function select(seq) {
+    if (seq !== selected) useCritical = false;
+    selected = seq;
+  }
   const stamp = $derived(dir ? dir.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ') : '');
 </script>
 
@@ -97,16 +109,30 @@
       {#if error}<span class="error" role="alert">Could not read findings: {error}</span>{/if}
     </header>
     <div class="body">
-      <div class="table"><FindingsTable findings={rows} {counts} {selected} onselect={(seq) => (selected = seq)} bind:density /></div>
+      <div class="table"><FindingsTable findings={rows} {counts} {selected} onselect={select} bind:density /></div>
       {#if current}
         <dl class="detail" aria-label="Selected finding">
           <dt>Finding</dt><dd class="mono">{current.template}</dd>
           <dt>Evidence</dt>
           <dd class="mono">{current.evidencePath || (current.fingerprint ? 'no evidence recorded' : 'evidence link unavailable')}</dd>
+          {#if submissions && current.evidencePath && current.fingerprint}
+            <dt>Report</dt>
+            <dd class="actions">
+              <Button onclick={() => (drafting = { dir, fp: current.fingerprint, useCritical: severe && useCritical })}>Draft submission</Button>
+              {#if severe}
+                <span class="choice"><Checkbox label="Use critical model" bind:checked={useCritical} /> Use critical model</span>
+              {/if}
+            </dd>
+          {/if}
         </dl>
       {/if}
       <!-- The report viewer renders here (Task 17). -->
       {#if report}{@render report()}{/if}
+      {#if drafting}
+        {#key drafting}
+          <SubmissionDrawer {...drafting} api={submissions} onclose={() => (drafting = null)} />
+        {/key}
+      {/if}
     </div>
   {/if}
 </section>
@@ -119,7 +145,9 @@
   .note { margin: 0; padding: var(--s3); color: var(--tx-mid); }
   .bar .note { padding: 0; }
   .error { color: var(--st-failed); }
-  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+  .choice { display: inline-flex; align-items: center; gap: var(--s1); }
   .table { flex: 1; min-height: 0; }
   .detail { flex: none; display: grid; grid-template-columns: var(--col-meta-key) minmax(0, 1fr); gap: var(--s1) var(--s2); margin: 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line-1); background: var(--bg-2); }
   dt { color: var(--tx-lo); }

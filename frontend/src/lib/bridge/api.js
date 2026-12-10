@@ -44,6 +44,14 @@ export const findingsApi = Object.freeze({
   get: (dir) => call('Findings.GetFindings', dir),
 });
 
+// The submission drawer's backend. Drafting and exporting never touch the
+// tracker; markSubmitted is the one call here that does.
+export const submissionsApi = Object.freeze({
+  draft: (dir, fp, useCritical, redraft) => call('Findings.DraftSubmission', dir, fp, useCritical, redraft),
+  exportMarkdown: (dir, fp) => call('Findings.ExportSubmission', dir, fp),
+  markSubmitted: (dir, fp) => call('Tracker.SetStatus', dir, fp, 'submitted'),
+});
+
 // The report viewer's backend: which report files a run has, and opening a
 // Markdown report in the OS default app. summary.html itself is served by the
 // asset server under /reports/ (see lib/reports/ReportFrame.svelte).

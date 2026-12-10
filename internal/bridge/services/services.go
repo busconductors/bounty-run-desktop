@@ -26,6 +26,7 @@ import (
 	"github.com/busconductors/bounty-run-desktop/internal/reports"
 	"github.com/busconductors/bounty-run-desktop/internal/runs"
 	"github.com/busconductors/bounty-run-desktop/internal/settings"
+	"github.com/busconductors/bounty-run-desktop/internal/tracker"
 	"github.com/busconductors/bounty-run-desktop/internal/version"
 	"github.com/busconductors/bounty-run/core/runstore"
 )
@@ -87,6 +88,10 @@ func (d *Doctor) InstallAllCore() (doctor.Report, error) { return d.svc.InstallA
 // Findings serves the Findings view.
 type Findings struct {
 	svc *findings.Service
+	// For the AI actions.
+	store   *settings.Store
+	runDir  func(dir string) (string, error)
+	tracker *tracker.Client
 }
 
 // GetFindings returns the findings of the run in dir (a run under the outputs root).
@@ -430,11 +435,13 @@ func marshalError(err error) []byte {
 func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window WindowTheme) []application.Service {
 	opts := application.ServiceOptions{MarshalError: marshalError}
 	tools := doctor.New(cat)
+	track := tracker.New(cat.Engine)
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc}, opts),
 		application.NewServiceWithOptions(&AI{store: store, runDir: svc.RunDir}, opts),
 		application.NewServiceWithOptions(&Runs{svc: svc, store: store, doctor: tools.Report}, opts),
-		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
+		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir), store: store, runDir: svc.RunDir, tracker: track}, opts),
+		application.NewServiceWithOptions(&Tracker{runDir: svc.RunDir, tracker: track}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS, engine: cat.Engine, store: store}, opts),
 		application.NewServiceWithOptions(&Doctor{svc: tools}, opts),
 		application.NewServiceWithOptions(&Settings{store: store, window: window, outputsRoot: svc.Root(), open: openWithOS, onToolDirsChanged: func() {
