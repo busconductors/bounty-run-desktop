@@ -299,3 +299,21 @@ test('rejects blur in filters', () => {
   assert.ok(rules('.a { --soft: blur(1px); filter: var(--soft); }').includes('blur'));
   assert.ok(rules('.a { filter: bl\\75r(1px); }').includes('blur'));
 });
+
+test('rejects color: var(--bg-*) and suggests --on-accent', () => {
+  for (const token of ['--bg-0', '--bg-1', '--bg-4']) {
+    const [violation] = lintSource(`.a { color: var(${token}); }`, 'src/app.css');
+    assert.equal(violation?.rule, 'on-accent', token);
+    assert.match(violation.message, /--on-accent/);
+  }
+  assert.ok(rules('<p style="color: var(--bg-0)">x</p>', SVELTE).includes('on-accent'));
+  assert.ok(rules('<p style:color="var(--bg-0)">x</p>', SVELTE).includes('on-accent'));
+});
+
+test('allows surfaces as backgrounds and --on-accent as ink', () => {
+  assert.deepEqual(rules('.a { background: var(--bg-0); }'), []);
+  assert.deepEqual(rules('.a { background-color: var(--bg-1); }'), []);
+  assert.deepEqual(rules('.a { border-color: var(--bg-2); }'), []);
+  assert.deepEqual(rules('.a { color: var(--on-accent); }'), []);
+  assert.deepEqual(rules('.a { color: var(--tx); }'), []);
+});

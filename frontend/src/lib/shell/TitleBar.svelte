@@ -47,6 +47,6 @@
     transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   }
   button:hover { background: var(--bg-3); color: var(--tx-hi); }
-  .close:hover { background: var(--red-500); color: var(--bg-0); }
+  .close:hover { background: var(--red-500); color: var(--on-accent); }
   svg { width: var(--icon-sm); height: var(--icon-sm); stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
 </style>

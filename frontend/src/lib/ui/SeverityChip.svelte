@@ -40,7 +40,7 @@
   .label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   svg { flex: none; width: var(--chip-bars-w); height: var(--chip-bars-h); fill: currentColor; }
   rect.off { opacity: .25; }
-  .sev-critical { --sev: var(--sev-critical); background: var(--sev-critical); color: var(--bg-0); }
+  .sev-critical { --sev: var(--sev-critical); background: var(--sev-critical); color: var(--on-accent); }
   .sev-high { --sev: var(--sev-high); background: var(--sev-high-tint); }
   .sev-medium { --sev: var(--sev-medium); background: var(--sev-medium-tint); }
   .sev-low { --sev: var(--sev-low); }

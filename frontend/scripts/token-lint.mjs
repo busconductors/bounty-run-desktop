@@ -176,6 +176,9 @@ function checkDeclaration(rawProp, rawValue, rawSelector, isTokens, report) {
     if (HEX.test(value)) report('hex', `raw hex in ${prop}: ${value}`);
     if (RAW_COLOR.test(value)) report('raw-color', `raw color in ${prop}: ${value}`);
     if (GLOW_TOKENS.has(name)) report('shadow', `${prop} may only be defined in tokens.css`);
+    if (name === 'color' && /var\(\s*--bg-\d/i.test(value)) {
+      report('on-accent', `${prop}: ${value} uses a surface as ink; use var(--on-accent) on coloured fills`);
+    }
   }
 
   if (/(^|-)box-shadow$/.test(name)) {

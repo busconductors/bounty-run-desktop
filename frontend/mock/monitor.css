@@ -29,7 +29,7 @@ svg.sprite { display: none; }
 .winctl { display: flex; --wails-draggable: no-drag; }
 .winctl button { display: grid; place-items: center; width: var(--winctl-w); height: var(--titlebar-h); color: var(--tx-mid); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .winctl button:hover { background: var(--bg-3); color: var(--tx-hi); }
-.winctl .close:hover { background: var(--red-500); color: var(--bg-0); }
+.winctl .close:hover { background: var(--red-500); color: var(--on-accent); }
 .winctl svg { width: var(--icon-sm); height: var(--icon-sm); }
 
 /* Context bar */
@@ -144,7 +144,7 @@ svg.sprite { display: none; }
 /* Severity chip */
 .chip { display: inline-flex; align-items: center; gap: var(--s1); width: var(--chip-w); height: var(--chip-h); padding: 0 var(--s1); border: 1px solid var(--sev); border-radius: var(--radius-ctl); color: var(--sev); font: var(--w-label) var(--fs-micro)/var(--lh-micro) var(--font-label); letter-spacing: var(--tr-chip); text-transform: uppercase; }
 .chip svg { width: var(--chip-bars-w); height: var(--chip-bars-h); fill: currentColor; stroke: none; flex: none; }
-.chip.sev-critical { background: var(--sev-critical); border-color: var(--sev-critical); color: var(--bg-0); }
+.chip.sev-critical { background: var(--sev-critical); border-color: var(--sev-critical); color: var(--on-accent); }
 .chip.sev-high { background: var(--sev-high-tint); }
 .chip.sev-medium { background: var(--sev-medium-tint); }
 .chip.sev-info { border-color: var(--line-2); }

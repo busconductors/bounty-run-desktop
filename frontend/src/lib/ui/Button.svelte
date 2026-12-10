@@ -31,7 +31,7 @@
   .face:focus-visible { outline: none; }
   .face:disabled { cursor: default; }
 
-  .primary .face { background: var(--red-500); color: var(--bg-0); font-weight: var(--w-label); }
+  .primary .face { background: var(--red-500); color: var(--on-accent); font-weight: var(--w-label); }
   .primary .face:hover:not(:disabled) { background: var(--red-400); }
   .primary .face:active:not(:disabled) { background: var(--red-600); }
   .primary .face:disabled { background: var(--bg-4); color: var(--tx-off); }
