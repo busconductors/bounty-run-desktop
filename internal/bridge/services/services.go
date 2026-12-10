@@ -238,6 +238,9 @@ func openWithOS(path string) error {
 // Runs exposes run control and streaming.
 type Runs struct {
 	svc *runs.Service
+	// For Explain.
+	store  *settings.Store
+	doctor func() (doctor.Report, error)
 }
 
 // ListRuns returns every run, running ones first.
@@ -426,13 +429,14 @@ func marshalError(err error) []byte {
 // Bind returns the services to register with the application. window may be nil.
 func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window WindowTheme) []application.Service {
 	opts := application.ServiceOptions{MarshalError: marshalError}
+	tools := doctor.New(cat)
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc}, opts),
 		application.NewServiceWithOptions(&AI{store: store, runDir: svc.RunDir}, opts),
-		application.NewServiceWithOptions(&Runs{svc: svc}, opts),
+		application.NewServiceWithOptions(&Runs{svc: svc, store: store, doctor: tools.Report}, opts),
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS, engine: cat.Engine, store: store}, opts),
-		application.NewServiceWithOptions(&Doctor{svc: doctor.New(cat)}, opts),
+		application.NewServiceWithOptions(&Doctor{svc: tools}, opts),
 		application.NewServiceWithOptions(&Settings{store: store, window: window, outputsRoot: svc.Root(), open: openWithOS, onToolDirsChanged: func() {
 			// Drop the stale report now, then re-check off the call path.
 			cat.InvalidateDoctor()

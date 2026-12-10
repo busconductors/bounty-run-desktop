@@ -38,3 +38,24 @@ func (r *Reports) DraftSummary(ctx context.Context, dir, tone string) (features.
 	_, err = r.Regenerate(dir)
 	return res, err
 }
+
+// Explain says why a stage of the run in dir (or, with stage "", the whole
+// run) failed or came up empty, with the fast model. Only operator data is
+// sent: stage results, warnings, the end of engine.log and the tool check.
+func (r *Runs) Explain(ctx context.Context, dir, stage string) (features.ExplainResult, error) {
+	dir, err := r.svc.RunDir(dir)
+	if err != nil {
+		return features.ExplainResult{}, err
+	}
+	cfg := r.store.Get().AI
+	in := features.ExplainInput{LogTail: r.svc.EngineLogTail(dir, features.LogTailLines)}
+	// The check may be slow or broken; the explanation is still worth having.
+	if rep, err := r.doctor(); err == nil {
+		in.Doctor = &rep
+	}
+	return features.Explain(ctx, features.Env{
+		RunDir: dir, Policy: ai.Policy{Enabled: cfg.Enabled, SendBodies: cfg.SendBodies},
+		Provider: cfg.Provider, Model: cfg.Model.Fast, CapTokens: cfg.RunCapTokens,
+		Client: func() (ai.Provider, error) { return newProvider(cfg.Provider, cfg.Endpoint, cfg.Model.Fast) },
+	}, stage, in)
+}

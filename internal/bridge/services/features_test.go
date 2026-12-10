@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/busconductors/bounty-run-desktop/internal/ai"
+	"github.com/busconductors/bounty-run-desktop/internal/doctor"
+	"github.com/busconductors/bounty-run-desktop/internal/runs"
 	"github.com/busconductors/bounty-run-desktop/internal/settings"
 )
 
@@ -76,4 +79,54 @@ func TestReportsDraftSummary(t *testing.T) {
 		t.Fatalf("regen = %q", regen)
 	}
 	noKeyOnDisk(t, dir)
+}
+
+type nopEmitter struct{}
+
+func (nopEmitter) Emit(string, any) {}
+
+func TestRunsExplain(t *testing.T) {
+	store, _, bodies := featureFixture(t, `{"cause":"c","evidence_lines":[],"fix_steps":["f"],"settings_hint":""}`)
+	root := t.TempDir()
+	svc, err := runs.New(runs.Config{Root: root, Emitter: nopEmitter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "ex.com", "20250101-000000")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	for i := range 1000 {
+		fmt.Fprintf(&log, "engine-line-%04d\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "engine.log"), []byte(log.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runs{svc: svc, store: store, doctor: func() (doctor.Report, error) {
+		return doctor.Report{}, errors.New("doctor unavailable")
+	}}
+	ctx := context.Background()
+	if _, err := r.Explain(ctx, dir, "vuln"); !errors.Is(err, ai.ErrNoConsent) {
+		t.Fatalf("consent off: %v", err)
+	}
+	if err := ai.WriteConsent(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Explain(ctx, "/etc", "vuln"); err == nil {
+		t.Fatal("a dir outside the outputs root was accepted")
+	}
+	// A failed tool check does not stop the explanation.
+	res, err := r.Explain(ctx, dir, "vuln")
+	if err != nil || res.Cause != "c" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(*bodies) != 1 {
+		t.Fatalf("%d requests", len(*bodies))
+	}
+	body := (*bodies)[0]
+	if !strings.Contains(body, `"model":"fast-model"`) || !strings.Contains(body, "engine-line-0999") ||
+		!strings.Contains(body, "engine-line-0800") || strings.Contains(body, "engine-line-0799") {
+		t.Errorf("want the fast model and the last 200 log lines:\n%.600s", body)
+	}
 }
