@@ -228,9 +228,14 @@ func (c *Catalog) currentToolDirs() []string {
 
 // engineEnv is the environment the default exec gives the engine: the
 // process's own, minus the proxy and header secrets, with any tool
-// directories prepended to PATH.
+// directories prepended to PATH and the outputs root as the data directory,
+// as runs have it.
 func (c *Catalog) engineEnv() []string {
-	return buildEngineEnv(os.Environ(), c.currentToolDirs())
+	env := buildEngineEnv(os.Environ(), c.currentToolDirs())
+	if root, err := c.outputsRoot(); err == nil {
+		env = append(env, "BOUNTY_RUN_DATA="+root)
+	}
+	return env
 }
 
 func buildEngineEnv(environ, toolDirs []string) []string {

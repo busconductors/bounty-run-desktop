@@ -729,3 +729,19 @@ func TestEnginePassesArgsToExec(t *testing.T) {
 		t.Fatalf("out=%q err=%v bin=%q args=%q", out, err, gotBin, got)
 	}
 }
+
+// `track` must read the database the runs wrote, which is under the outputs root.
+func TestEngineEnvNamesTheOutputsRootAsData(t *testing.T) {
+	t.Setenv("BOUNTY_RUN_DATA", "/elsewhere")
+	root := t.TempDir()
+	env := New(Config{Root: root}).engineEnv()
+	last := ""
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "BOUNTY_RUN_DATA="); ok {
+			last = v // exec keeps the last duplicate
+		}
+	}
+	if last != root {
+		t.Fatalf("BOUNTY_RUN_DATA = %q, want %q", last, root)
+	}
+}
