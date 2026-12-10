@@ -51,6 +51,9 @@ type Config struct {
 	Emitter          bridge.Emitter
 	Clock            Clock
 	LivenessInterval time.Duration
+	// ToolDirs returns the extra tool directories prepended to PATH in each
+	// engine's environment, read at every start. Nil means none.
+	ToolDirs func() []string
 }
 
 // RunRef identifies a run the service launched.
@@ -104,6 +107,7 @@ type Service struct {
 	em       bridge.Emitter
 	clk      Clock
 	liveness time.Duration
+	toolDirs func() []string
 	store    *runstore.Store
 
 	mu        sync.Mutex
@@ -140,7 +144,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{
 		root: root, bin: cfg.EngineBin, em: cfg.Emitter, clk: cfg.Clock,
-		liveness: cfg.LivenessInterval, store: runstore.NewStore(root),
+		liveness: cfg.LivenessInterval, toolDirs: cfg.ToolDirs, store: runstore.NewStore(root),
 		attached: map[string]*attachment{},
 	}
 	if s.clk == nil {
@@ -192,7 +196,11 @@ func (s *Service) StartRun(opts engine.Options) (RunRef, error) {
 	if err != nil {
 		return RunRef{}, err
 	}
-	pid, err := engine.SpawnEnv(bin, engine.Argv(opts, dir), dir, SpawnEnv(opts, s.root))
+	var toolDirs []string
+	if s.toolDirs != nil {
+		toolDirs = s.toolDirs()
+	}
+	pid, err := engine.SpawnEnv(bin, engine.Argv(opts, dir), dir, SpawnEnv(opts, s.root, toolDirs))
 	if err != nil {
 		_ = os.RemoveAll(dir) // the leaf just made; no phantom run
 		return RunRef{}, err
@@ -246,9 +254,25 @@ func Prepare(opts engine.Options) (engine.Options, error) {
 }
 
 // SpawnEnv is the extra environment StartRun gives an engine launched with
-// opts under root: the secrets (engine.SpawnEnvFor) and BOUNTY_RUN_DATA.
-func SpawnEnv(opts engine.Options, root string) []string {
-	return append(engine.SpawnEnvFor(opts), "BOUNTY_RUN_DATA="+root)
+// opts under root: the secrets (engine.SpawnEnvFor), BOUNTY_RUN_DATA and,
+// when toolDirs is non-empty, a PATH with those directories first. The extra
+// environment is appended after the inherited one and exec keeps the last
+// duplicate, so the appended PATH wins.
+func SpawnEnv(opts engine.Options, root string, toolDirs []string) []string {
+	env := append(engine.SpawnEnvFor(opts), "BOUNTY_RUN_DATA="+root)
+	if len(toolDirs) > 0 {
+		env = append(env, PathEnv(toolDirs, os.Getenv("PATH")))
+	}
+	return env
+}
+
+// PathEnv returns the PATH=... entry with dirs prepended to inherited.
+func PathEnv(dirs []string, inherited string) string {
+	p := strings.Join(dirs, string(os.PathListSeparator))
+	if inherited != "" {
+		p += string(os.PathListSeparator) + inherited
+	}
+	return "PATH=" + p
 }
 
 // reserve takes a launch slot if running plus launching runs leave room.

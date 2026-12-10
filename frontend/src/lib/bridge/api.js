@@ -57,4 +57,5 @@ export const settingsApi = Object.freeze({
   defaults: () => call('Settings.Defaults'),
   save: (s) => call('Settings.Save', s),
   reset: () => call('Settings.Reset'),
+  info: () => call('Settings.Info'),
 });

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -261,6 +262,38 @@ func (r *Runs) ServiceShutdown() error {
 // Settings serves the Settings screen.
 type Settings struct {
 	store *settings.Store
+	// onToolDirsChanged runs after a Save or Reset that changed the tool dirs.
+	onToolDirsChanged func()
+}
+
+// SettingsInfo is the read-only facts the Tools panel shows.
+type SettingsInfo struct {
+	ConfigPath        string   `json:"configPath"`
+	EngineBin         string   `json:"engineBin"`
+	EngineError       string   `json:"engineError"`
+	AppVersion        string   `json:"appVersion"`
+	SuggestedToolDirs []string `json:"suggestedToolDirs"`
+}
+
+// Info returns where the settings live, which engine is used (or why none
+// is), the app version and tool directories worth suggesting.
+func (s *Settings) Info() SettingsInfo {
+	info := SettingsInfo{ConfigPath: s.store.Path(), AppVersion: version.Value}
+	if bin, err := runs.EngineBin(); err != nil {
+		info.EngineError = err.Error()
+	} else {
+		info.EngineBin = bin
+	}
+	home, _ := os.UserHomeDir()
+	info.SuggestedToolDirs = settings.SuggestedToolDirs(os.Getenv, home, s.store.ToolDirs())
+	return info
+}
+
+// notifyIfToolDirsChanged fires the callback when the tool dirs differ from before.
+func (s *Settings) notifyIfToolDirsChanged(before []string) {
+	if s.onToolDirsChanged != nil && !slices.Equal(before, s.store.ToolDirs()) {
+		s.onToolDirsChanged()
+	}
 }
 
 // Get returns the current settings.
@@ -271,10 +304,24 @@ func (s *Settings) Defaults() settings.Settings { return settings.Defaults() }
 
 // Save validates and persists v, returning the normalized value. Invalid
 // fields come back as a "validation" ErrorInfo with Fields set.
-func (s *Settings) Save(v settings.Settings) (settings.Settings, error) { return s.store.Save(v) }
+func (s *Settings) Save(v settings.Settings) (settings.Settings, error) {
+	before := s.store.ToolDirs()
+	out, err := s.store.Save(v)
+	if err == nil {
+		s.notifyIfToolDirsChanged(before)
+	}
+	return out, err
+}
 
 // Reset restores and persists the defaults.
-func (s *Settings) Reset() (settings.Settings, error) { return s.store.Reset() }
+func (s *Settings) Reset() (settings.Settings, error) {
+	before := s.store.ToolDirs()
+	out, err := s.store.Reset()
+	if err == nil {
+		s.notifyIfToolDirsChanged(before)
+	}
+	return out, err
+}
 
 // ErrorInfo is the cause the frontend receives with a failed call. Kind is
 // "launch" (the engine never started; Tail is its sanitized engine.log tail
@@ -325,6 +372,10 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store) []appl
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS}, opts),
 		application.NewServiceWithOptions(&Doctor{svc: doctor.New(cat)}, opts),
-		application.NewServiceWithOptions(&Settings{store: store}, opts),
+		application.NewServiceWithOptions(&Settings{store: store, onToolDirsChanged: func() {
+			// Drop the stale report now, then re-check off the call path.
+			cat.InvalidateDoctor()
+			go func() { _, _ = cat.RecheckDoctor() }()
+		}}, opts),
 	}
 }

@@ -182,13 +182,17 @@ type Config struct {
 	Root      string
 	EngineBin string
 	Exec      func(bin string, args ...string) ([]byte, error)
+	// ToolDirs returns the extra tool directories prepended to PATH for the
+	// default Exec and for Preview's environment, read at each call. Nil means none.
+	ToolDirs func() []string
 }
 
 // Catalog caches successful introspection results. Safe for concurrent use.
 type Catalog struct {
-	root string
-	bin  string
-	exec func(bin string, args ...string) ([]byte, error)
+	root     string
+	bin      string
+	exec     func(bin string, args ...string) ([]byte, error)
+	toolDirs func() []string
 
 	stagesMu sync.Mutex
 	stages   []Stage
@@ -204,11 +208,47 @@ type Catalog struct {
 
 // New returns a Catalog.
 func New(cfg Config) *Catalog {
-	c := &Catalog{root: cfg.Root, bin: cfg.EngineBin, exec: cfg.Exec}
+	c := &Catalog{root: cfg.Root, bin: cfg.EngineBin, exec: cfg.Exec, toolDirs: cfg.ToolDirs}
 	if c.exec == nil {
-		c.exec = runEngine
+		c.exec = func(bin string, args ...string) ([]byte, error) {
+			return runEngine(c.engineEnv(), bin, args...)
+		}
 	}
 	return c
+}
+
+// currentToolDirs is the configured extra tool directories (nil when none).
+func (c *Catalog) currentToolDirs() []string {
+	if c.toolDirs == nil {
+		return nil
+	}
+	return c.toolDirs()
+}
+
+// engineEnv is the environment the default exec gives the engine: the
+// process's own, minus the proxy and header secrets, with any tool
+// directories prepended to PATH.
+func (c *Catalog) engineEnv() []string {
+	return buildEngineEnv(os.Environ(), c.currentToolDirs())
+}
+
+func buildEngineEnv(environ, toolDirs []string) []string {
+	var env []string
+	for _, e := range environ {
+		if !strings.HasPrefix(e, engine.ProxyEnvVar+"=") && !strings.HasPrefix(e, engine.HeadersEnvVar+"=") {
+			env = append(env, e)
+		}
+	}
+	if len(toolDirs) > 0 {
+		inherited := ""
+		for _, e := range env {
+			if v, ok := strings.CutPrefix(e, "PATH="); ok {
+				inherited = v
+			}
+		}
+		env = append(env, runs.PathEnv(toolDirs, inherited))
+	}
+	return env
 }
 
 func (c *Catalog) engineBin() (string, error) {
@@ -350,6 +390,15 @@ func (c *Catalog) Version() (Version, error) {
 
 // Doctor returns the engine's tool report, cached after the first success.
 func (c *Catalog) Doctor() (Doctor, error) { return c.loadDoctor(false) }
+
+// InvalidateDoctor drops the cached tool report and any remembered failure, so
+// the next Doctor call runs a fresh check. Call it when something that changes
+// the report (the tool directories on PATH) has changed.
+func (c *Catalog) InvalidateDoctor() {
+	c.doctorMu.Lock()
+	defer c.doctorMu.Unlock()
+	c.doctor, c.doctorErr = nil, nil
+}
 
 // RecheckDoctor re-runs the engine's tool report.
 func (c *Catalog) RecheckDoctor() (Doctor, error) { return c.loadDoctor(true) }
@@ -647,7 +696,7 @@ func (c *Catalog) Preview(r Request) (PreviewResult, error) {
 		Warnings: []string{},
 		Scope:    Scope{Allow: o.ScopeAllow, Deny: o.ScopeDeny, File: o.ScopeFile},
 	}
-	for _, kv := range runs.SpawnEnv(o, root) {
+	for _, kv := range runs.SpawnEnv(o, root, c.currentToolDirs()) {
 		name, _, _ := strings.Cut(kv, "=")
 		p.EnvNames = append(p.EnvNames, name)
 	}
@@ -740,9 +789,9 @@ func clip(s string, n int) string {
 	return strings.ToValidUTF8(s[:n], "")
 }
 
-// runEngine runs `bin args...` with no stdin, the secret variables removed
-// from its environment and a deadline, and returns its stdout.
-func runEngine(bin string, args ...string) ([]byte, error) {
+// runEngine runs `bin args...` with no stdin, env as its environment (the
+// secret variables already removed) and a deadline, and returns its stdout.
+func runEngine(env []string, bin string, args ...string) ([]byte, error) {
 	limit := introspectLimit
 	if slices.Contains(args, "doctor") {
 		limit = doctorLimit
@@ -753,11 +802,7 @@ func runEngine(bin string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, engine.ProxyEnvVar+"=") && !strings.HasPrefix(e, engine.HeadersEnvVar+"=") {
-			cmd.Env = append(cmd.Env, e)
-		}
-	}
+	cmd.Env = env
 	stdout := &capped{max: maxReportBytes}
 	stderr := &capped{max: maxStderrBytes}
 	cmd.Stdout, cmd.Stderr = stdout, stderr

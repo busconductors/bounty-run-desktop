@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -625,5 +626,93 @@ func TestRecheckDoctorStartsFreshRunWhenOneIsInFlight(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("recheck did not finish")
+	}
+}
+
+func TestBuildEngineEnvPrependsToolDirsAndStripsSecrets(t *testing.T) {
+	environ := []string{"A=1", "PATH=/usr/bin:/bin", engine.ProxyEnvVar + "=x", engine.HeadersEnvVar + "=y"}
+	env := buildEngineEnv(environ, []string{"/opt/a", "/opt/b"})
+	want := "PATH=/opt/a:/opt/b:/usr/bin:/bin"
+	if runtime.GOOS == "windows" {
+		t.Skip()
+	}
+	if env[len(env)-1] != want {
+		t.Fatalf("last env = %q, want %q", env[len(env)-1], want)
+	}
+	for _, e := range env {
+		if strings.HasPrefix(e, engine.ProxyEnvVar) || strings.HasPrefix(e, engine.HeadersEnvVar) {
+			t.Fatalf("secret kept: %s", e)
+		}
+	}
+	if got := buildEngineEnv(environ, nil); slices.Contains(got, want) || len(got) != 2 {
+		t.Fatalf("no tool dirs: %v", got)
+	}
+}
+
+func TestDefaultExecPrependsToolDirsToPATH(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	bin := filepath.Join(t.TempDir(), "bounty-run")
+	if err := os.WriteFile(bin, []byte("#!"+sh+"\nprintf '%s' \"$PATH\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{t.TempDir(), t.TempDir()}
+	t.Setenv("PATH", "/usr/bin:/bin")
+	c := New(Config{Root: t.TempDir(), EngineBin: bin, ToolDirs: func() []string { return dirs }})
+	out, err := c.exec(bin, "introspect", "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := dirs[0] + ":" + dirs[1] + ":/usr/bin:/bin"; string(out) != want {
+		t.Fatalf("engine PATH = %q, want %q", out, want)
+	}
+	c = New(Config{Root: t.TempDir(), EngineBin: bin})
+	if out, _ := c.exec(bin); string(out) != "/usr/bin:/bin" {
+		t.Fatalf("no tool dirs PATH = %q", out)
+	}
+}
+
+func TestPreviewEnvNamesIncludePATHOnlyWithToolDirs(t *testing.T) {
+	stub := func(_ string, args ...string) ([]byte, error) {
+		if args[1] == "stages" {
+			return []byte(stagesJSON), nil
+		}
+		return []byte(doctorJSON), nil
+	}
+	for _, tc := range []struct {
+		dirs func() []string
+		want bool
+	}{{nil, false}, {func() []string { return []string{"/opt/tools"} }, true}} {
+		c := New(Config{Root: t.TempDir(), EngineBin: "/fake/bounty-run", Exec: stub, ToolDirs: tc.dirs})
+		p, err := c.Preview(req("example.com", "subs", "tech"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(p.EnvNames, "PATH"); got != tc.want {
+			t.Errorf("PATH in EnvNames = %v, want %v (%v)", got, tc.want, p.EnvNames)
+		}
+	}
+}
+
+func TestInvalidateDoctorForcesFreshCheck(t *testing.T) {
+	var n atomic.Int32
+	c := New(Config{Root: t.TempDir(), EngineBin: "/fake/bounty-run", Exec: func(string, ...string) ([]byte, error) {
+		n.Add(1)
+		return []byte(doctorJSON), nil
+	}})
+	for range 2 {
+		if _, err := c.Doctor(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := n.Load()
+	if first == 0 {
+		t.Fatal("engine never called")
+	}
+	c.InvalidateDoctor()
+	if _, err := c.Doctor(); err != nil || n.Load() != 2*first {
+		t.Fatalf("after invalidate: calls = %d (one check = %d) err %v", n.Load(), first, err)
 	}
 }

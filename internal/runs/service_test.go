@@ -665,3 +665,23 @@ func TestReplayHugeStructuralLinesBounded(t *testing.T) {
 		t.Fatalf("heap grew %.1f MiB during replay, limit 64 MiB", float64(growth)/(1<<20))
 	}
 }
+
+func TestSpawnEnvToolDirs(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	sep := string(os.PathListSeparator)
+	env := SpawnEnv(engine.Options{}, "/root", nil)
+	for _, e := range env {
+		if strings.HasPrefix(e, "PATH=") {
+			t.Fatalf("PATH set without tool dirs: %v", env)
+		}
+	}
+	env = SpawnEnv(engine.Options{}, "/root", []string{"/opt/a", "/opt/b"})
+	if want := "PATH=/opt/a" + sep + "/opt/b" + sep + "/usr/bin:/bin"; env[len(env)-1] != want {
+		t.Fatalf("PATH = %q, want %q", env[len(env)-1], want)
+	}
+	t.Setenv("PATH", "")
+	env = SpawnEnv(engine.Options{}, "/root", []string{"/opt/a"})
+	if env[len(env)-1] != "PATH=/opt/a" {
+		t.Fatalf("empty inherited PATH = %q", env[len(env)-1])
+	}
+}

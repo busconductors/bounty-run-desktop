@@ -296,3 +296,38 @@ func TestSettingsServiceSaveGet(t *testing.T) {
 		t.Fatalf("Reset = %+v, %v", r, err)
 	}
 }
+
+func TestSettingsToolDirsCallbackAndInfo(t *testing.T) {
+	store, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	svc := &Settings{store: store, onToolDirsChanged: func() { calls++ }}
+	s := svc.Get()
+	s.Launch.Threads = 3
+	if _, err := svc.Save(s); err != nil || calls != 0 {
+		t.Fatalf("unchanged dirs: calls %d err %v", calls, err)
+	}
+	s.Paths.ToolDirs = []string{t.TempDir()}
+	if _, err := svc.Save(s); err != nil || calls != 1 {
+		t.Fatalf("changed dirs: calls %d err %v", calls, err)
+	}
+	if _, err := svc.Save(s); err != nil || calls != 1 {
+		t.Fatalf("same dirs again: calls %d err %v", calls, err)
+	}
+	s.Paths.ToolDirs = []string{"relative"}
+	if _, err := svc.Save(s); err == nil || calls != 1 {
+		t.Fatalf("invalid save: calls %d err %v", calls, err)
+	}
+	if _, err := svc.Reset(); err != nil || calls != 2 {
+		t.Fatalf("reset: calls %d err %v", calls, err)
+	}
+	info := svc.Info()
+	if info.ConfigPath != store.Path() || info.SuggestedToolDirs == nil {
+		t.Fatalf("info = %+v", info)
+	}
+	if info.EngineBin == "" && info.EngineError == "" {
+		t.Error("neither engine nor error")
+	}
+}
