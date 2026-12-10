@@ -100,6 +100,19 @@ func (s *Sidecar) Get(fp string, key CacheKey) (json.RawMessage, bool, error) {
 	return raw, true, nil
 }
 
+// Latest returns the result stored for fp, whatever produced it: for reading
+// back what the user was shown (to export or accept it), never as a cache.
+func (s *Sidecar) Latest(fp string) (json.RawMessage, bool, error) {
+	sidecarMu.Lock()
+	defer sidecarMu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return nil, false, err
+	}
+	raw, ok := doc.ByFP[fp]
+	return raw, ok, nil
+}
+
 // Put stores the result for fp, replacing the file atomically.
 func (s *Sidecar) Put(fp string, key CacheKey, result json.RawMessage) error {
 	return s.PutTop(fp, key, result, nil)
@@ -149,6 +162,12 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("ai: encode %s: %w", filepath.Base(path), err)
 	}
+	return WritePrivate(path, append(b, '\n'))
+}
+
+// WritePrivate writes b as a 0600 file through a temporary file and a rename,
+// which replaces a link at path instead of following it.
+func WritePrivate(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("ai: create %s: %w", dir, err)
@@ -158,7 +177,7 @@ func writeJSON(path string, v any) error {
 		return fmt.Errorf("ai: write %s: %w", filepath.Base(path), err)
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(append(b, '\n'))
+	_, err = f.Write(b)
 	if err == nil {
 		err = f.Sync()
 	}

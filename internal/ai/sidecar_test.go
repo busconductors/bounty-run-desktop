@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -162,5 +163,22 @@ func TestSidecarPutTopAddsOverlayFields(t *testing.T) {
 	}
 	if err := s.PutTop("h1", key, []byte(`{}`), map[string]any{"v": 2}); err == nil {
 		t.Fatal("an overlay field must not replace a header field")
+	}
+}
+
+func TestSidecarLatestIgnoresWhatProducedIt(t *testing.T) {
+	s, err := NewSidecar(t.TempDir(), "submission")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Latest("fp"); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := s.Put("fp", CacheKey{PromptVersion: "v9", Model: "m"}, []byte(`{"a":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	raw, ok, err := s.Latest("fp")
+	if err != nil || !ok || !strings.Contains(string(raw), `1`) {
+		t.Fatal(string(raw), ok, err)
 	}
 }
