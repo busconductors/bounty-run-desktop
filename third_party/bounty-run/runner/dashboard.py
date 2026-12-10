@@ -9,10 +9,14 @@ only reads those attributes / toggles visibility — it never injects attacker
 data into the DOM.
 """
 
+import base64
 import html
+import re
 from collections import Counter
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from . import _report_assets as _a
 from . import categories, evidence, finding, report, tracker
 from . import narrative as narrative_mod
 
@@ -889,6 +893,137 @@ _SUMMARY_TEMPLATE = """<!DOCTYPE html>
 """
 
 
+# Thumbnail grid limits. Pillow is not a dependency, so images are embedded as-is
+# (base64) and downscaled by CSS width only: cap count and per-file size to keep
+# summary.html small enough to open.
+SHOT_MAX_COUNT = 24
+SHOT_MAX_BYTES = 1_500_000
+
+
+def _port_of(f) -> str:
+    """Port for the findings filter: from the URL, else ``host:port``, else scheme default."""
+    url = str(f.get("url") or "")
+    try:
+        parts = urlsplit(url)
+        if parts.port:
+            return str(parts.port)
+        if parts.scheme in ("http", "https"):
+            return "443" if parts.scheme == "https" else "80"
+    except ValueError:
+        pass
+    host = str(f.get("host") or "")
+    _, sep, tail = host.rpartition(":")
+    if sep and tail.isdigit():
+        return tail
+    return ""
+
+
+def _filter_row(f, card_html) -> str:
+    """Wrap a finding card in a row carrying the filterable ``data-*`` fields."""
+    from . import engagement_report
+
+    template = str(f.get("template") or "")
+    attrs = {
+        "host": f.get("host") or "",
+        "port": _port_of(f),
+        "severity": engagement_report._sev(f.get("severity")),
+        "template": template,
+        "category": categories.classify(template).key,
+        "status": f.get("status") or "new",
+    }
+    data = " ".join(f'data-{k}="{esc(v)}"' for k, v in attrs.items())
+    return f'<div class="brf-row" {data}>{card_html}</div>'
+
+
+def _filter_box_html() -> str:
+    return (
+        '<div class="brf-box"><input id="brf-q" type="text" spellcheck="false" '
+        'aria-label="filter findings" placeholder=\'filter: severity:high AND NOT '
+        'host:/^dev\\./  (fields: host port severity template category status)\'>'
+        '<div id="brf-err" class="brf-err" role="alert" hidden></div></div>'
+        f"<style>{_a.FILTER_CSS}</style>"
+        f"<script>{_a.FILTER_DSL_JS}</script><script>{_a.FILTER_UI_JS}</script>"
+    )
+
+
+def _status_class(code) -> str:
+    """HTTP status class ('2xx'..'5xx') for a status code, else 'unknown'."""
+    try:
+        n = int(str(code).strip())
+    except (TypeError, ValueError):
+        return "unknown"
+    return f"{n // 100}xx" if 200 <= n < 600 else "unknown"
+
+
+def _shot_status_classes(findings) -> dict:
+    """Map screenshot name (``host_port``) -> status class from finding data.
+
+    The shots stage does not record the HTTP status itself, so this reads an
+    optional ``status_code`` / ``http_status`` / ``status`` field carried by the
+    ``screenshot:<host>:<port>`` finding; absent data yields ``unknown``.
+    """
+    out = {}
+    for f in findings or []:
+        tmpl = str(f.get("template") or "")
+        if not tmpl.startswith("screenshot:"):
+            continue
+        host, _, port = tmpl[len("screenshot:"):].rpartition(":")
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{host}_{port}")
+        for k in ("status_code", "http_status", "status"):
+            cls = _status_class(f.get(k))
+            if cls != "unknown":
+                out[name] = cls
+                break
+    return out
+
+
+def _screenshots_html(outdir, findings=None) -> str:
+    """Filterable screenshot gallery for ``<outdir>/screenshots/*.png``.
+
+    Returns '' when there are none.  Client behaviour (status-class and text
+    filters, click-to-enlarge modal, per-run "reviewed" checkboxes kept in
+    ``localStorage``) is inline and fully offline.
+    """
+    outdir = Path(outdir)
+    classes = _shot_status_classes(findings)
+    shots = sorted(outdir.glob("screenshots/*.png"))
+    cells = []
+    for p in shots:
+        try:
+            if p.stat().st_size > SHOT_MAX_BYTES:
+                continue
+            data = base64.b64encode(p.read_bytes()).decode("ascii")
+        except OSError:
+            continue
+        label = esc(p.stem)
+        cls = classes.get(p.stem, "unknown")
+        cells.append(
+            f'<figure class="brg-item" data-name="{label}" data-key="{label}" '
+            f'data-status-class="{cls}"><img alt="{label}" '
+            f'src="data:image/png;base64,{data}" '
+            'style="width:100%;max-width:240px;height:auto;border:1px solid #888"/>'
+            f'<figcaption><code>{label}</code> '
+            '<label><input type="checkbox" class="brg-check"> reviewed</label>'
+            '</figcaption></figure>')
+        if len(cells) >= SHOT_MAX_COUNT:
+            break
+    if not cells:
+        return ""
+    run_id = f"{outdir.parent.name}/{outdir.name}"
+    options = "".join(f'<option value="{c}">{c}</option>'
+                      for c in ("2xx", "3xx", "4xx", "5xx", "unknown"))
+    return (
+        f'<div class="field" id="brg" data-run-id="{esc(run_id)}">'
+        f'<span class="k">Screenshots ({len(cells)})</span>'
+        '<div class="brg-bar"><select id="brg-status" aria-label="status class">'
+        f'<option value="">all statuses</option>{options}</select>'
+        '<input id="brg-text" type="search" placeholder="filter by host" '
+        'aria-label="filter screenshots"></div>'
+        f'<div class="brg-grid">{"".join(cells)}</div>'
+        '<div id="brg-modal" hidden></div></div>'
+        f"<style>{_a.GALLERY_CSS}</style><script>{_a.GALLERY_JS}</script>")
+
+
 def _appendix_raw_panels(origins, content, cloudflare) -> str:
     """Escaped origin-exposure and discovered-content blocks for the appendix."""
     out = []
@@ -960,7 +1095,8 @@ def write_run_summary(outdir, target, findings, content, origins, *,
         nar = (narrative or {}).get(fp) or {}
         ev = (evidence.finding_evidence(outdir, evidence_index, fp)
               if evidence_index else [])
-        cards.append(engagement_report.render_finding(f, nar, ev, anchor=anchor))
+        cards.append(_filter_row(
+            f, engagement_report.render_finding(f, nar, ev, anchor=anchor)))
 
     stage_names = [s if isinstance(s, str) else str(s.get("name") or s.get("id") or "")
                    for s in (stages or [])]
@@ -977,10 +1113,12 @@ def write_run_summary(outdir, target, findings, content, origins, *,
             target, stage_names, out_of_scope,
             subdomains=subdomains, live_hosts=live_hosts)
         + engagement_report._section("03", "Findings")
+        + (_filter_box_html() if cards else "")
         + "".join(engagement_report.render_cluster(c, by_fp) for c in report.cluster(unique))
         + "".join(cards)
         + engagement_report.render_appendix(
-            provenance, _appendix_raw_panels(origins, content, cloudflare))
+            provenance, _appendix_raw_panels(origins, content, cloudflare)
+            + _screenshots_html(outdir, unique))
     )
     doc = engagement_report.render_document(
         title=(engagement or "").strip() or "Engagement Report", body=body)

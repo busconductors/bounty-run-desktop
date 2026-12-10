@@ -46,6 +46,7 @@ STAGES: tuple[StageSpec, ...] = (
     StageSpec("origin", 5, "ORIGIN HUNTING", Tier.ACTIVE),
     StageSpec("origin_deep", 5, "ORIGIN HUNTING", Tier.ACTIVE, parent="origin"),
     StageSpec("nmap", 6, "PORT SCAN (NMAP)", Tier.INTRUSIVE, opt_in_flag="nmap"),
+    StageSpec("ports", 6, "PORT DISCOVERY", Tier.INTRUSIVE, opt_in_flag="naabu", parent="nmap"),
     StageSpec("waf", 7, "WAF FINGERPRINT (WAFW00F)", Tier.ACTIVE),
     StageSpec("dork", 8, "SEARCH-ENGINE DORKING (OSINT)", Tier.PASSIVE),
     StageSpec("tls", 9, "TLS/SSL ANALYSIS (SSLYZE)", Tier.ACTIVE, opt_in_flag="tls"),
@@ -61,11 +62,13 @@ STAGES: tuple[StageSpec, ...] = (
     StageSpec("tech", 19, "TECH DETECTION", Tier.ACTIVE),
     StageSpec("headi", 20, "HEADER INJECTION (HEADI)", Tier.INTRUSIVE, opt_in_flag="headi"),
     StageSpec("noauth", 21, "UNAUTH INTERFACE EXPOSURE", Tier.INTRUSIVE, opt_in_flag="noauth"),
+    StageSpec("shots", 22, "WEB SCREENSHOTS", Tier.ACTIVE, opt_in_flag="shots"),
+    StageSpec("svcenum", 23, "SERVICE ENUMERATION", Tier.INTRUSIVE, opt_in_flag="svcenum"),
 )
 
 SPEC: dict[str, StageSpec] = {s.id: s for s in STAGES}
 
-# Top-level stages (origin_deep is a child of origin). Identical list to the old
+# Top-level stages (origin_deep and ports are children). Identical list to the old
 # cli.STAGE_IDS, which the Go TUI parity test pins.
 STAGE_IDS: list[str] = [s.id for s in STAGES if s.parent is None]
 

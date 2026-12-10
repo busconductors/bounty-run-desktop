@@ -123,6 +123,33 @@ func TestArgvNmapFullNeedsNmap(t *testing.T) {
 	}
 }
 
+func TestArgvNaabuNeedsNmap(t *testing.T) {
+	if a := Argv(Options{Target: "a.com", Naabu: true}, "/d"); slices.Contains(a, "--naabu") {
+		t.Errorf("--naabu without --nmap: %v", a)
+	}
+	if a := Argv(Options{Target: "a.com", Nmap: true, Naabu: true}, "/d"); !slices.Contains(a, "--naabu") {
+		t.Errorf("--naabu with --nmap missing: %v", a)
+	}
+}
+
+func TestArgvShots(t *testing.T) {
+	if a := Argv(Options{Target: "a.com"}, "/d"); slices.Contains(a, "--shots") {
+		t.Errorf("--shots emitted by default: %v", a)
+	}
+	if a := Argv(Options{Target: "a.com", Shots: true}, "/d"); !slices.Contains(a, "--shots") {
+		t.Errorf("--shots missing: %v", a)
+	}
+}
+
+func TestDeepPresetContainsShots(t *testing.T) {
+	for _, p := range Presets() {
+		has := slices.Contains(p.Stages, "shots")
+		if has != (p.ID == "deep") {
+			t.Errorf("preset %s contains shots = %v", p.ID, has)
+		}
+	}
+}
+
 func killOnCleanup(t *testing.T, pid int) {
 	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL); _ = syscall.Kill(pid, syscall.SIGKILL) })
 }
@@ -432,5 +459,28 @@ func TestNewRunDirSanitizesCIDRTarget(t *testing.T) {
 	}
 	if strings.Contains(dir, "/24/") || filepath.Base(filepath.Dir(dir)) != "10.0.0.0-24" {
 		t.Fatalf("unsanitized leaf: %s", dir)
+	}
+}
+
+func TestArgvSvcenum(t *testing.T) {
+	if a := Argv(Options{Target: "a.com"}, "/d"); slices.Contains(a, "--svcenum") {
+		t.Errorf("--svcenum emitted by default: %v", a)
+	}
+	if a := Argv(Options{Target: "a.com", Svcenum: true}, "/d"); !slices.Contains(a, "--svcenum") {
+		t.Errorf("--svcenum missing: %v", a)
+	}
+	for _, a := range Argv(maxOptions(), "/d") {
+		if a == "--svcenum-checks" {
+			t.Errorf("--svcenum-checks is engine-only: %v", a)
+		}
+	}
+}
+
+func TestDeepPresetContainsSvcenum(t *testing.T) {
+	for _, p := range Presets() {
+		has := slices.Contains(p.Stages, "svcenum")
+		if has != (p.ID == "deep") {
+			t.Errorf("preset %s contains svcenum = %v", p.ID, has)
+		}
 	}
 }

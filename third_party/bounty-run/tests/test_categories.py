@@ -20,6 +20,7 @@ class TestClassify:
             "dork:github": "dork",
             "tls:weak-cipher": "tls",
             "nikto:osvdb-1234": "nikto",
+            "san-lead:dev.example.com": "san",
         }
         for template, key in cases.items():
             assert categories.classify(template).key == key, template
@@ -55,6 +56,9 @@ class TestLabels:
             "dork": "Dork hits (OSINT)",
             "tls": "TLS/SSL issues (sslyze)",
             "nikto": "Nikto findings",
+            "san": "Certificate SAN leads",
+            "shots": "Screenshots",
+            "svc": "Service exposure",
         }
         assert {c.key: c.label for c in categories.CATEGORIES} == expected
 
@@ -112,3 +116,16 @@ class TestBuildMetricsParity:
         assert m["TLS/SSL issues (sslyze)"] == "1"
         assert m["Nuclei findings — high"] == "2"
         assert m["Total unique findings"] == "6"
+
+
+def test_screenshot_category():
+    from runner import categories
+    cat = categories.classify("screenshot:example.com:443")
+    assert (cat.key, cat.label, cat.recon) == ("shots", "Screenshots", True)
+    assert categories.classify("screenshot").key == "nuclei"
+
+
+def test_service_exposure_category():
+    from runner import categories
+    cat = categories.classify("svc:dns:axfr")
+    assert (cat.key, cat.label, cat.recon) == ("svc", "Service exposure", False)
