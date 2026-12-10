@@ -5,8 +5,10 @@
   // bindings, and the server adds a CSP that blocks network access. Markdown
   // reports open in the OS default app, never in this window.
   // api: { available(dir) -> { html, markdown[], pdf },
-  //        openExternal(dir, name), exportPDF(dir, theme) -> path }
+  //        openExternal(dir, name), exportPDF(dir, theme) -> path,
+  //        draftSummary(dir, tone) -> { paragraphs, top_risks, cached } }
   import Button from '../ui/Button.svelte';
+  import Segmented from '../ui/Segmented.svelte';
   import { sanitizeText } from '../monitor/text.js';
   import { prefs } from '../settings/store.svelte.js';
 
@@ -20,11 +22,22 @@
   const cap = (t) => t[0].toUpperCase() + t.slice(1);
   let exporting = $state(''); // theme being exported, or ''
 
+  const TONES = [
+    { id: 'client-pentest', label: 'Client pentest' },
+    { id: 'bounty-triage', label: 'Bounty triage' },
+  ];
+  let tone = $state(TONES[0].id);
+  let drafting = $state(false);
+  let draft = $state.raw(null); // the last draft of this run, or null
+  let revision = $state(0); // bumping it reloads the frame
+
   $effect(() => {
     const target = dir;
     info = null;
     error = '';
     exporting = '';
+    drafting = false;
+    draft = null;
     if (!target) return;
     let live = true;
     api
@@ -40,6 +53,24 @@
     const [target, stamp] = dir.split(/[\\/]/).filter(Boolean).slice(-2);
     return target && stamp ? `/reports/${encodeURIComponent(target)}/${encodeURIComponent(stamp)}/summary.html` : '';
   });
+
+  // The backend checks consent, drafts and rebuilds the report.
+  async function draftSummary() {
+    if (drafting) return;
+    const target = dir;
+    drafting = true;
+    error = '';
+    try {
+      const next = await api.draftSummary(target, tone);
+      if (dir !== target) return;
+      draft = next;
+      revision += 1;
+    } catch (e) {
+      if (dir === target) error = sanitizeText(e?.cause?.message ?? e?.message ?? e);
+    } finally {
+      if (dir === target) drafting = false;
+    }
+  }
 
   async function openExternal(name) {
     error = '';
@@ -91,8 +122,29 @@
         {/if}
       </div>
     {/if}
+    {#if info.html}
+      <div class="open">
+        <Segmented label="Summary tone" options={TONES} bind:value={tone} />
+        <Button disabled={drafting} onclick={draftSummary} title="Sends run metadata, without request or response bodies, to your AI provider">
+          {drafting ? 'Drafting…' : 'Draft executive summary'}
+        </Button>
+      </div>
+    {/if}
+    {#if draft}
+      <div class="draft" role="status">
+        <span class="tag">AI suggestion</span>
+        <span>Added to the report’s executive summary. Top risks:</span>
+        <ol>
+          {#each draft.top_risks ?? [] as risk, i (i)}
+            <li>{sanitizeText(risk)}</li>
+          {/each}
+        </ol>
+      </div>
+    {/if}
     {#if info.html && src}
-      <iframe title="Run report" {src} sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+      {#key revision}
+        <iframe title="Run report" {src} sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+      {/key}
     {:else}
       <p class="note">No report for this run</p>
     {/if}
@@ -105,4 +157,7 @@
   iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg-0); }
   .note { margin: 0; padding: var(--s3); color: var(--tx-mid); }
   .error { margin: 0; padding: var(--s2) var(--s3); color: var(--st-failed); }
+  .draft { flex: none; max-height: 30%; overflow-y: auto; padding: 0 var(--s3) var(--s2); color: var(--tx-mid); user-select: text; }
+  .tag { margin-right: var(--s2); color: var(--tx-hi); font: var(--w-label) var(--fs-micro)/var(--lh-micro) var(--font-label); letter-spacing: var(--tr-micro); text-transform: uppercase; }
+  ol { margin: var(--s1) 0 0; padding-left: var(--s6); color: var(--tx); }
 </style>

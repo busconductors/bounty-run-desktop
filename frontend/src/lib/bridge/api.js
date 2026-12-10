@@ -50,6 +50,7 @@ export const reportsApi = Object.freeze({
   available: (dir) => call('Reports.Available', dir),
   openExternal: (dir, name) => call('Reports.OpenExternal', dir, name),
   exportPDF: (dir, theme) => call('Reports.ExportPDF', dir, theme),
+  draftSummary: (dir, tone) => call('Reports.DraftSummary', dir, tone),
 });
 
 // The Settings screen's backend: persisted launch defaults and app preferences.

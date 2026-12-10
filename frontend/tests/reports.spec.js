@@ -148,3 +148,45 @@ describe('ReportFrame', () => {
     expect(screen.getByRole('button', { name: /export pdf \(light\)/i }).disabled).toBe(false);
   });
 });
+
+describe('ReportFrame executive summary', () => {
+  const draft = { paragraphs: ['p1', 'p2', 'p3'], top_risks: ['Risk one', 'Risk\u001b[31m two', 'Risk three'], tone: 'client-pentest', cached: false };
+  const withDraft = (draftSummary) => ({ ...api({ html: true, markdown: [] }), draftSummary: vi.fn(draftSummary) });
+  const button = () => screen.findByRole('button', { name: 'Draft executive summary' });
+
+  test('drafts in the chosen tone, reloads the frame and labels the result', async () => {
+    const a = withDraft(async () => draft);
+    render(ReportFrame, { dir: DIR, api: a });
+    await fireEvent.click(await screen.findByRole('radio', { name: 'Bounty triage' }));
+    const before = await waitFor(() => document.querySelector('iframe') ?? Promise.reject(new Error('none')));
+    await fireEvent.click(await button());
+    expect(a.draftSummary).toHaveBeenCalledWith(DIR, 'bounty-triage');
+    expect(await screen.findByText('AI suggestion')).toBeTruthy();
+    expect(screen.getByText('Risk one')).toBeTruthy();
+    expect(screen.getByText('Risk two')).toBeTruthy(); // sanitized
+    expect(document.querySelector('iframe')).not.toBe(before);
+  });
+
+  test('a refusal is shown and the frame stays', async () => {
+    const a = withDraft(async () => {
+      throw new Error('ai: AI is not allowed on this run');
+    });
+    render(ReportFrame, { dir: DIR, api: a });
+    const before = await waitFor(() => document.querySelector('iframe') ?? Promise.reject(new Error('none')));
+    await fireEvent.click(await button());
+    expect((await screen.findByRole('alert')).textContent).toContain('not allowed on this run');
+    expect(screen.queryByText('AI suggestion')).toBeNull();
+    expect(document.querySelector('iframe')).toBe(before);
+  });
+
+  test('a draft that finishes after switching runs is dropped', async () => {
+    let done;
+    const a = withDraft(() => new Promise((resolve) => (done = resolve)));
+    const view = render(ReportFrame, { dir: DIR, api: a });
+    await fireEvent.click(await button());
+    await view.rerender({ dir: '/out/ex.com/20250202-000000', api: a });
+    done(draft);
+    await button();
+    expect(screen.queryByText('AI suggestion')).toBeNull();
+  });
+});
