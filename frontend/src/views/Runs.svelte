@@ -1,7 +1,7 @@
 <script>
   // The Runs view bound to the real backend: lists runs and refreshes when
   // the backend says the list changed.
-  import { runsApi } from '../lib/bridge/api.js';
+  import { aiApi, runsApi } from '../lib/bridge/api.js';
   import { onEvent } from '../lib/bridge/window.js';
   import DiffView from '../lib/runs/DiffView.svelte';
   import RunsTable from '../lib/runs/RunsTable.svelte';
@@ -31,7 +31,7 @@
 <section class="view" data-view="runs">
   {#if error}<p class="error" role="alert">Could not list runs: {error}</p>{/if}
   <RunsTable {runs} {onopen} oncompare={(dirs) => (compared = dirs)} />
-  {#if compared}<DiffView dirs={compared} api={runsApi} onclose={() => (compared = null)} />{/if}
+  {#if compared}<DiffView dirs={compared} api={runsApi} consentApi={aiApi} onclose={() => (compared = null)} />{/if}
 </section>
 
 <style>

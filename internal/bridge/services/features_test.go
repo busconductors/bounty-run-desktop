@@ -214,3 +214,36 @@ func TestRunsDiffNeedsNoAI(t *testing.T) {
 		}
 	}
 }
+
+func TestRunsDraftRetest(t *testing.T) {
+	store, _, bodies := featureFixture(t, `{"paragraphs":["a","b"]}`)
+	svc, older, newer := twoRuns(t)
+	r := &Runs{svc: svc, store: store, engine: func(...string) ([]byte, error) {
+		return []byte(`{"target_a":"ex.com","target_b":"ex.com","new":[{"template":"cors","severity":"high"}],` +
+			`"resolved":[],"persisting":[],"severity_changed":[]}`), nil
+	}}
+	ctx := context.Background()
+	if _, err := r.DraftRetest(ctx, newer, older); !errors.Is(err, ai.ErrNoConsent) || len(*bodies) != 0 {
+		t.Fatalf("consent off: %v", err)
+	}
+	for _, d := range []string{older, newer} {
+		if err := ai.WriteConsent(d, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.DraftRetest(ctx, older, "/etc"); err == nil || len(*bodies) != 0 {
+		t.Fatal("a dir outside the outputs root was accepted")
+	}
+	res, err := r.DraftRetest(ctx, newer, older)
+	if err != nil || res.Model != "prose-model" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	// The letter belongs to the newer run, whichever was picked first.
+	if res.Path != filepath.Join(newer, "ai", "retest-20250101-000000.md") {
+		t.Fatalf("path = %q", res.Path)
+	}
+	if len(*bodies) != 1 || !strings.Contains((*bodies)[0], `"model":"prose-model"`) {
+		t.Fatalf("requests = %q", *bodies)
+	}
+	noKeyOnDisk(t, newer)
+}

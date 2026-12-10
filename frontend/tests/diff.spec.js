@@ -95,3 +95,36 @@ describe('DiffView', () => {
     expect(onclose).toHaveBeenCalled();
   });
 });
+
+describe('DiffView retest letter', () => {
+  const consent = () => ({
+    consent: vi.fn(async () => ({ enabled: true, allowed: false })),
+    setConsent: vi.fn(async () => ({ enabled: true, allowed: true })),
+  });
+  const letter = { markdown: '# Retest letter: a.com\n<img src=x>', path: '/out/a.com/20250201-000000/ai/retest.md' };
+
+  test('drafts only on click, with consent offered for both runs', async () => {
+    const api = { diff: vi.fn(async () => result), draftRetest: vi.fn(async () => letter) };
+    const ai = consent();
+    render(DiffView, { dirs: DIRS, api, consentApi: ai, onclose: () => {} });
+    const button = await screen.findByRole('button', { name: 'Draft retest letter' });
+    await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(2));
+    expect(ai.consent.mock.calls.map((c) => c[0]).sort()).toEqual([...DIRS].sort());
+    expect(api.draftRetest).not.toHaveBeenCalled();
+    await fireEvent.click(button);
+    expect(api.draftRetest).toHaveBeenCalledWith(...DIRS);
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toMatch(/AI suggestion/);
+    expect(status.textContent).toContain(letter.path);
+    expect(status.querySelector('pre').textContent).toContain('<img src=x>');
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  test('a refusal is shown and the diff stays', async () => {
+    const api = { diff: vi.fn(async () => result), draftRetest: vi.fn(async () => Promise.reject(new Error('run x: AI is not allowed on this run'))) };
+    render(DiffView, { dirs: DIRS, api, consentApi: consent(), onclose: () => {} });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Draft retest letter' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/not allowed/);
+    expect(screen.getByRole('heading', { name: 'New (1)' })).toBeTruthy();
+  });
+});

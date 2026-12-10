@@ -52,7 +52,7 @@ func TestRunsBindsNoLifecycleMethods(t *testing.T) {
 	for i := range typ.NumMethod() {
 		names = append(names, typ.Method(i).Name)
 	}
-	want := []string{"Attach", "Cancel", "Detach", "Diff", "EngineLogTail", "Explain", "HardKill", "ListRuns", "RunID", "ServiceShutdown", "Skip"}
+	want := []string{"Attach", "Cancel", "Detach", "Diff", "DraftRetest", "EngineLogTail", "Explain", "HardKill", "ListRuns", "RunID", "ServiceShutdown", "Skip"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("Runs methods = %v, want %v", names, want)
 	}

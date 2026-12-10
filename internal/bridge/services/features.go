@@ -65,6 +65,18 @@ func (r *Reports) FillNarratives(ctx context.Context, dir string) (features.Narr
 	return res, err
 }
 
+// DraftRetest drafts the retest letter over the diff of two runs, given in
+// either order, with the prose model, and exports it as Markdown in the newer
+// run. Both runs must allow AI. Only the diff is sent.
+func (r *Runs) DraftRetest(ctx context.Context, dirA, dirB string) (features.RetestResult, error) {
+	older, newer, diff, err := r.diffRuns(dirA, dirB)
+	if err != nil {
+		return features.RetestResult{}, err
+	}
+	cfg := r.store.Get().AI
+	return features.DraftRetest(ctx, aiEnv(newer, cfg, cfg.Model.Prose), older, diff)
+}
+
 // Explain says why a stage of the run in dir (or, with stage "", the whole
 // run) failed or came up empty, with the fast model. Only operator data is
 // sent: stage results, warnings, the end of engine.log and the tool check.
