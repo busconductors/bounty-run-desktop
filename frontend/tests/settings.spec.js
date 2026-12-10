@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import EditPanel from './fixtures/EditPanel.svelte';
 import SettingsScreen from '../src/lib/settings/SettingsScreen.svelte';
 import { prefs, resetSettingsStore, settings } from '../src/lib/settings/store.svelte.js';
+import { clearPreviewTheme, startTheme, system, THEME_STORAGE_KEY } from '../src/lib/theme.svelte.js';
 
 const SAVED = {
   schema: 1,
@@ -149,5 +150,88 @@ describe('app.theme round-trip', () => {
     await fireEvent.click(button('Click again to confirm'));
     await waitFor(() => expect(prefs().theme).toBe('dark'));
     expect(checked('Dark')).toBe('true');
+  });
+});
+
+describe('live theme preview', () => {
+  const appTheme = () => screen.getByRole('radiogroup', { name: 'App theme' });
+  const pick = (name) => fireEvent.click(within(appTheme()).getByRole('radio', { name }));
+  const attr = () => document.documentElement.dataset.theme;
+  const mirror = () => localStorage.getItem(THEME_STORAGE_KEY);
+  let stopTheme = () => {};
+  beforeEach(() => {
+    system.dark = true;
+    localStorage.clear();
+    delete document.documentElement.dataset.theme;
+    stopTheme = startTheme({
+      api: { systemDark: async () => true, setWindowTheme: async () => {}, onSystemTheme: () => () => {} },
+      matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    stopTheme();
+    clearPreviewTheme();
+  });
+  async function open(api) {
+    const view = await mountLoaded(api);
+    await fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+    await waitFor(() => expect(attr()).toBe('dark'));
+    return view;
+  }
+  const okApi = () => ({ get: vi.fn(async () => fresh()), save: vi.fn(async (v) => v) });
+
+  test('clicking Light applies it before Save without touching the mirror', async () => {
+    await open(okApi());
+    await pick('Light');
+    await waitFor(() => expect(attr()).toBe('light'));
+    expect(mirror()).toBe('dark');
+    expect(prefs().theme).toBe('dark');
+  });
+  test('Discard reverts to the saved theme', async () => {
+    await open(okApi());
+    await pick('Light');
+    await waitFor(() => expect(attr()).toBe('light'));
+    await fireEvent.click(button('Discard changes'));
+    await waitFor(() => expect(attr()).toBe('dark'));
+  });
+  test('leaving Settings with an unsaved change reverts', async () => {
+    const view = await open(okApi());
+    await pick('Light');
+    await waitFor(() => expect(attr()).toBe('light'));
+    view.unmount();
+    await waitFor(() => expect(attr()).toBe('dark'));
+    expect(mirror()).toBe('dark');
+  });
+  test('Save keeps it and updates the mirror', async () => {
+    const api = okApi();
+    await open(api);
+    await pick('Light');
+    await fireEvent.click(button('Save'));
+    await waitFor(() => expect(prefs().theme).toBe('light'));
+    await waitFor(() => expect(mirror()).toBe('light'));
+    expect(attr()).toBe('light');
+  });
+  test('a failed Save keeps the preview', async () => {
+    const api = { get: vi.fn(async () => fresh()), save: vi.fn(async () => { throw new Error('nope'); }) };
+    await open(api);
+    await pick('Light');
+    await fireEvent.click(button('Save'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('nope'));
+    expect(attr()).toBe('light');
+    expect(mirror()).toBe('dark');
+  });
+  test('Restore defaults reverts to dark', async () => {
+    const light = fresh();
+    light.app.theme = 'light';
+    const api = { get: vi.fn(async () => light), reset: vi.fn(async () => fresh()) };
+    await mountLoaded(api);
+    await fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+    await waitFor(() => expect(attr()).toBe('light'));
+    await pick('System');
+    await fireEvent.click(button('Restore defaults'));
+    await fireEvent.click(button('Click again to confirm'));
+    await waitFor(() => expect(attr()).toBe('dark'));
+    expect(mirror()).toBe('dark');
   });
 });

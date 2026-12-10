@@ -43,7 +43,7 @@
     {#if errors['app.pdfTheme']}<p class="error">{errors['app.pdfTheme']}</p>{/if}
   </div>
 
-  <p class="hint">The app theme applies after Save. It does not change exported reports, and reduced motion follows the OS.</p>
+  <p class="hint">The app theme previews now and is kept after Save. It does not change exported reports, and reduced motion follows the OS.</p>
 </div>
 
 <style>

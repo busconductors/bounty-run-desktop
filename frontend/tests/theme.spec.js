@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { applyTheme, resolveTheme, startTheme, system, THEME_STORAGE_KEY } from '../src/lib/theme.svelte.js';
+import { applyTheme, clearPreviewTheme, resolveTheme, setPreviewTheme, startTheme, system, THEME_STORAGE_KEY } from '../src/lib/theme.svelte.js';
 import { applySaved, loadSettings, resetSettingsStore } from '../src/lib/settings/store.svelte.js';
 
 const saved = (theme) => ({ schema: 1, app: { density: 'comfortable', pdfTheme: 'light', theme } });
@@ -108,6 +108,67 @@ describe('startTheme', () => {
     applySaved(saved('light'));
     flushSync();
     expect(attr()).toBe('dark');
+  });
+});
+
+describe('preview theme', () => {
+  const start = (api = fakeApi()) => {
+    stop = startTheme({ api, matchMedia: fakeMedia(true).matchMedia });
+    return api;
+  };
+  afterEach(() => clearPreviewTheme());
+
+  test('overrides the saved theme and clearing reverts to it', () => {
+    start();
+    applySaved(saved('dark'));
+    flushSync();
+    setPreviewTheme('light');
+    flushSync();
+    expect(attr()).toBe('light');
+    clearPreviewTheme();
+    flushSync();
+    expect(attr()).toBe('dark');
+  });
+  test('a system preview follows system.dark', () => {
+    start();
+    applySaved(saved('dark'));
+    setPreviewTheme('system');
+    system.dark = false;
+    flushSync();
+    expect(attr()).toBe('light');
+    system.dark = true;
+    flushSync();
+    expect(attr()).toBe('dark');
+  });
+  test('does not change the localStorage mirror', () => {
+    start();
+    applySaved(saved('dark'));
+    flushSync();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    setPreviewTheme('light');
+    flushSync();
+    expect(attr()).toBe('light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+  });
+  test('paints the native window background', () => {
+    const api = start();
+    applySaved(saved('dark'));
+    flushSync();
+    setPreviewTheme('light');
+    flushSync();
+    expect(api.setWindowTheme).toHaveBeenLastCalledWith('light');
+    clearPreviewTheme();
+    flushSync();
+    expect(api.setWindowTheme).toHaveBeenLastCalledWith('dark');
+  });
+  test('applies nothing before settings load', () => {
+    document.documentElement.dataset.theme = 'dark';
+    const api = start();
+    setPreviewTheme('light');
+    flushSync();
+    expect(attr()).toBe('dark');
+    expect(api.setWindowTheme).not.toHaveBeenCalled();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
 });
 

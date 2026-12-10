@@ -4,7 +4,8 @@
   // tools, data) to a component rendered with { draft (bindable), errors,
   // onopendoctor }; later steps fill DEFAULT_PANELS below. errors maps
   // JSON paths such as "launch.Proxy" to messages.
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { clearPreviewTheme, setPreviewTheme } from '../theme.svelte.js';
   import Button from '../ui/Button.svelte';
   import { settingsApi } from '../bridge/api.js';
   import LaunchDefaultsPanel from './LaunchDefaultsPanel.svelte';
@@ -23,7 +24,7 @@
 
   const SECTIONS = [
     { id: 'launch', label: 'Launch defaults', blurb: 'Defaults for the Launch form.' },
-    { id: 'appearance', label: 'Appearance', blurb: 'Density and report theme.' },
+    { id: 'appearance', label: 'Appearance', blurb: 'Density, app theme and report theme.' },
     { id: 'tools', label: 'Tools & engine', blurb: 'Engine and tool locations.' },
     { id: 'data', label: 'Data', blurb: 'Where run data lives.' },
   ];
@@ -48,6 +49,17 @@
       if (draft === null) draft = clone($state.snapshot(settings.value));
     });
   });
+
+  // Show the draft's app theme live while it differs from the saved one. Once
+  // Save, Discard or Restore defaults makes them equal the preview clears and
+  // the saved value takes over; a failed Save leaves the draft, so the preview
+  // stays. Leaving the screen drops any unsaved preview.
+  $effect(() => {
+    const theme = draft?.app?.theme;
+    if (theme != null && theme !== settings.value?.app?.theme) setPreviewTheme(theme);
+    else clearPreviewTheme();
+  });
+  onDestroy(clearPreviewTheme);
 
   function discard() {
     draft = clone($state.snapshot(settings.value));

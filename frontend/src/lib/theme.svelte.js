@@ -19,18 +19,30 @@ export function resolveTheme(theme, systemDark = true) {
   return theme === 'light' ? 'light' : 'dark';
 }
 
-export function applyTheme(resolved) {
+// An unsaved Settings choice shown live. It must never reach the pre-paint
+// mirror, or a theme the user did not save would paint on the next launch.
+const preview = $state({ theme: null });
+export const setPreviewTheme = (theme) => {
+  preview.theme = theme ?? null;
+};
+export const clearPreviewTheme = () => {
+  preview.theme = null;
+};
+
+// mirror is the value stored for the next launch's pre-paint; it defaults to
+// what is shown, and a preview passes the saved theme's value instead.
+export function applyTheme(resolved, mirror = resolved) {
   document.documentElement.dataset.theme = resolved;
   try {
-    localStorage.setItem(THEME_STORAGE_KEY, resolved);
+    localStorage.setItem(THEME_STORAGE_KEY, mirror);
   } catch {
     // Storage unavailable: only the pre-paint hint is lost.
   }
 }
 
-// The setting the page should currently show. A live-preview override
-// (unsaved Settings draft) slots in here ahead of the saved value.
-const wantedTheme = () => prefs().theme;
+// The setting the page should currently show: the live preview (unsaved
+// Settings draft) ahead of the saved value.
+const wantedTheme = () => preview.theme ?? prefs().theme;
 
 const defaultApi = {
   systemDark: settingsApi.systemDark,
@@ -108,7 +120,7 @@ export function startTheme({ api = defaultApi, matchMedia = globalThis.matchMedi
     $effect(() => {
       if (!settings.loaded) return;
       const resolved = resolveTheme(wantedTheme(), system.dark);
-      applyTheme(resolved);
+      applyTheme(resolved, resolveTheme(prefs().theme, system.dark));
       if (resolved !== painted) {
         painted = resolved;
         paintWindow(api, resolved);
