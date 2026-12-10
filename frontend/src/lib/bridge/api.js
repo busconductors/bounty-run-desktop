@@ -28,6 +28,7 @@ export const runsApi = Object.freeze({
   cancel: (dir) => call('Runs.Cancel', dir),
   hardKill: (dir) => call('Runs.HardKill', dir),
   engineLogTail: (dir, n) => call('Runs.EngineLogTail', dir, n),
+  explain: (dir, stage) => call('Runs.Explain', dir, stage),
 });
 
 // The Doctor screen's backend: tool rows with status, guidance and affected stages.

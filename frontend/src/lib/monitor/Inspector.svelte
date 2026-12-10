@@ -4,9 +4,21 @@
   // engine text, rendered as text and selectable.
   import SeverityChip from '../ui/SeverityChip.svelte';
   import Tabs from '../ui/Tabs.svelte';
+  import ExplainPanel from './ExplainPanel.svelte';
   import { clock, grouped } from './text.js';
 
-  let { finding = null, run, rev = 0, dir = '', phase = '' } = $props();
+  // stages are the rows of the stage list; explain(dir, stage) asks the AI.
+  let { finding = null, run, rev = 0, dir = '', phase = '', stages = [], explain = undefined } = $props();
+
+  const over = $derived(!['', 'live', 'attaching', 'error'].includes(phase));
+  const explainable = $derived.by(() => {
+    void rev;
+    return stages.filter((s) => s.status === 'failed' || s.status === 'skipped' || run.cappedStages.includes(s.id)).map((s) => s.id);
+  });
+  const empty = $derived.by(() => {
+    void rev;
+    return over && run.findings.length === 0;
+  });
 
   const TABS = [
     { id: 'request', label: 'Request' },
@@ -62,6 +74,7 @@
         {#if summary.error}<dt>Error</dt><dd class="mono data err">{summary.error}</dd>{/if}
         {#if dir}<dt>Run dir</dt><dd class="mono data">{dir}</dd>{/if}
       </dl>
+      {#if explain && dir}<ExplainPanel {dir} stages={explainable} run={empty} {explain} />{/if}
     </div>
   {/if}
 </aside>

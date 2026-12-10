@@ -17,6 +17,7 @@ const RATE_WINDOW_MS = 5_000;
 const MAX_TOOL_TABS = 12;
 // The engine's warning when a stage's tool output stopped being recorded.
 const CAPPED_WARNING = /output events capped/i;
+const CAPPED_STAGE = /^stage (\S+) output events capped/i;
 
 // sevKey maps a raw severity onto a known one, or 'other'.
 export function sevKey(raw) {
@@ -42,6 +43,7 @@ export function createRunState() {
     logEvicted: 0, // lines the ring dropped from its head
     elided: 0, // lines the backend dropped between batches
     capped: false, // the engine stopped recording some tool output
+    cappedStages: [], // the stages whose output was capped
     tools: [],
     ended: false,
     endStatus: '',
@@ -155,7 +157,11 @@ export function applyEvent(state, ev) {
     case 'log': {
       const level = str(ev.level).toLowerCase();
       const text = sanitizeText(ev.msg);
-      if ((level === 'warn' || level === 'warning') && CAPPED_WARNING.test(text)) state.capped = true;
+      if ((level === 'warn' || level === 'warning') && CAPPED_WARNING.test(text)) {
+        state.capped = true;
+        const id = CAPPED_STAGE.exec(text)?.[1];
+        if (id && id !== '-' && !state.cappedStages.includes(id)) state.cappedStages.push(id);
+      }
       pushLog(state, { t, tag: 'engine', tool: '', level: LEVELS[level] ?? sanitizeText(ev.level).toUpperCase(), text });
       break;
     }

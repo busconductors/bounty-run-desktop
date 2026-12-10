@@ -176,7 +176,15 @@
         />
       </div>
       <div class="inspector">
-        <Inspector {finding} run={session.run} rev={session.rev} dir={run.dir} {phase} />
+        <Inspector
+          {finding}
+          run={session.run}
+          rev={session.rev}
+          dir={run.dir}
+          {phase}
+          stages={rows}
+          explain={api.explain}
+        />
       </div>
       <div class="log">
         <LogConsole
