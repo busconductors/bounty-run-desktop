@@ -164,9 +164,6 @@ func submissionInput(f findings.Finding, n narrative, ex exchange, rows []tracke
 		url = f.URL
 	}
 	section("Finding (severity | template | name | host | url)", "finding", row(f.Severity, f.Template, f.Name, f.Host, url))
-	if !bodies {
-		n.CVSSVector = bareURL(n.CVSSVector)
-	}
 	meta, err := json.MarshalIndent(n, "", " ")
 	if err != nil {
 		return "", err

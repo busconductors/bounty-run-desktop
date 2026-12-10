@@ -297,3 +297,49 @@ func TestTriageNote(t *testing.T) {
 		t.Fatalf("%q %v", note, err)
 	}
 }
+
+// A finding with nothing stored has nothing to judge a false positive on.
+func TestTriageScoresOnlyFindingsWithEvidence(t *testing.T) {
+	f := newFakeVenice(t, "")
+	f.answer = triageAnswer(map[string]any{"likely_true_positive": 0.01, "fp_reason": "guess"})
+	env := f.env(triageRun(t)) // only fpD has stored evidence
+	env.Policy.SendBodies = true
+	res, err := runTriage(f, env, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := res.Entries[fpD]; e.LikelyTruePositive == nil {
+		t.Errorf("evidence not scored: %+v", e)
+	}
+	if e := res.Entries[fpA]; e.LikelyTruePositive != nil || e.FPReason != "" {
+		t.Errorf("scored without evidence: %+v", e)
+	}
+}
+
+// The second pass may lower a priority; running again must not then pay for
+// the next unit in line.
+func TestTriageRerunMakesNoNewCalls(t *testing.T) {
+	f := newFakeVenice(t, "")
+	f.answer = func(prompt string) string {
+		priority := 50
+		if strings.Contains(prompt, "CORS across assets") {
+			priority = 90
+		}
+		return triageAnswer(map[string]any{"priority": priority})(prompt)
+	}
+	env := f.env(triageRun(t))
+	first := f.answer
+	f.answer = func(prompt string) string {
+		if len(f.bodies) > 2 { // the second pass
+			return triageAnswer(map[string]any{"priority": 1})(prompt)
+		}
+		return first(prompt)
+	}
+	if _, err := runTriage(f, env, 1); err != nil {
+		t.Fatal(err)
+	}
+	n := f.calls()
+	if _, err := runTriage(f, env, 1); err != nil || f.calls() != n {
+		t.Fatalf("%d calls, then %d: %v", n, f.calls(), err)
+	}
+}

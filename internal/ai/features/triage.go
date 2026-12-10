@@ -254,10 +254,21 @@ func (t *triage) listing(list []unit, pass int) string {
 	return b.String()
 }
 
+// scorable reports whether a call about list carries something to judge a false
+// positive on: evidence sent for a single finding that has some stored.
+func (t *triage) scorable(list []unit) bool {
+	if !t.scoring || len(list) != 1 {
+		return false
+	}
+	f := list[0].rep
+	ex := readExchange(t.runDir, f.Fingerprint)
+	return ex.request != "" || ex.response != "" || strings.TrimSpace(evidenceString(t.runDir, f)) != ""
+}
+
 // ask makes one call about list and stores what it answers for every member.
 func (t *triage) ask(ctx context.Context, env Env, list []unit, pass int) error {
-	system, tokens := triageSystem, singleTokens
-	if t.scoring {
+	system, tokens, scoring := triageSystem, singleTokens, t.scorable(list)
+	if scoring {
 		system += triageScoring
 	}
 	if len(list) > 1 {
@@ -271,10 +282,10 @@ func (t *triage) ask(ctx context.Context, env Env, list []unit, pass int) error 
 	if _, err := env.call(ctx, ai.Request{
 		System:    system,
 		Messages:  []ai.Message{{Role: "user", Content: t.listing(list, pass)}},
-		Schema:    triageSchema(t.scoring),
+		Schema:    triageSchema(scoring),
 		MaxTokens: tokens,
 	}, func(raw json.RawMessage) (err error) {
-		got, err = decodeTriage(raw, asked, t.scoring)
+		got, err = decodeTriage(raw, asked, scoring)
 		return err
 	}); err != nil {
 		return err
@@ -389,12 +400,22 @@ func Triage(ctx context.Context, fast, prose Env, found []findings.Finding, hist
 		}
 	}
 	if ok {
-		best := slices.DeleteFunc(slices.Clone(list), func(u unit) bool { return !t.done(u, 1) })
+		// Units the prose model already saw count towards topN, whatever their
+		// priority is now: a rerun must not pay for the next one in line.
+		best, seen := []unit{}, 0
+		for _, u := range list {
+			switch {
+			case t.done(u, 2):
+				seen++
+			case t.done(u, 1):
+				best = append(best, u)
+			}
+		}
 		slices.SortStableFunc(best, func(a, b unit) int {
 			return t.entries[b.rep.Fingerprint].Priority - t.entries[a.rep.Fingerprint].Priority
 		})
-		for _, u := range best[:min(len(best), topN)] {
-			if !t.done(u, 2) && !run(prose, []unit{u}, 2) {
+		for _, u := range best[:min(len(best), max(0, topN-seen))] {
+			if !run(prose, []unit{u}, 2) {
 				break
 			}
 		}
