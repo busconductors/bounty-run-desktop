@@ -182,3 +182,33 @@ func TestSidecarLatestIgnoresWhatProducedIt(t *testing.T) {
 		t.Fatal(string(raw), ok, err)
 	}
 }
+
+func TestSidecarPutAll(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewSidecar(dir, "narrative")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := CacheKey{PromptVersion: "p1", Model: "m", Provider: "v"}
+	if err := s.PutAll(key, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ai", "narrative.json")); !os.IsNotExist(err) {
+		t.Fatalf("an empty PutAll created the file: %v", err)
+	}
+	if err := s.PutAll(key, map[string]json.RawMessage{"a": json.RawMessage(`1`), "b": json.RawMessage(`2`)}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"a": "1", "b": "2"} {
+		raw, ok, err := s.Get(id, key)
+		if err != nil || !ok || string(raw) != want {
+			t.Fatalf("%s: %s %v %v", id, raw, ok, err)
+		}
+	}
+	if err := s.PutAll(key, map[string]json.RawMessage{"c": json.RawMessage(`3`), "": json.RawMessage(`4`)}); err == nil {
+		t.Fatal("an empty id was accepted")
+	}
+	if _, ok, _ := s.Get("c", key); ok {
+		t.Fatal("a refused PutAll wrote part of its results")
+	}
+}

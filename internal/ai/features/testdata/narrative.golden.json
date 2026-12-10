@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "model": "deepseek-v4-1-flash-1017",
+  "provider": "venice",
+  "prompt_version": "narrative-v1",
+  "by_fp": {
+    "e69a6fe92517": {
+      "impact": "An <exposed> panel may let an attacker reach administration.",
+      "label": "AI suggestion",
+      "remediation": "Restrict the panel to a trusted network."
+    }
+  },
+  "keys": {
+    "e69a6fe92517": {
+      "prompt_version": "narrative-v1",
+      "model": "deepseek-v4-1-flash-1017",
+      "provider": "venice"
+    }
+  }
+}

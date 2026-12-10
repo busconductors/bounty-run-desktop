@@ -118,14 +118,45 @@ func (s *Sidecar) Put(fp string, key CacheKey, result json.RawMessage) error {
 	return s.PutTop(fp, key, result, nil)
 }
 
-// PutTop is Put with extra top-level members, for a sidecar the engine's
-// report overlay reads outside by_fp. They last until the next write.
-func (s *Sidecar) PutTop(fp string, key CacheKey, result json.RawMessage, top map[string]any) error {
+// PutAll stores several results of one producer in a single write.
+func (s *Sidecar) PutAll(key CacheKey, results map[string]json.RawMessage) error {
+	for fp, result := range results {
+		if err := checkEntry(fp, result); err != nil {
+			return err
+		}
+	}
+	if len(results) == 0 {
+		return nil
+	}
+	sidecarMu.Lock()
+	defer sidecarMu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return err
+	}
+	doc.Model, doc.Provider, doc.PromptVersion = key.Model, key.Provider, key.PromptVersion
+	for fp, result := range results {
+		doc.ByFP[fp] = result
+		doc.Keys[fp] = key
+	}
+	return writeJSON(s.path, doc)
+}
+
+func checkEntry(fp string, result json.RawMessage) error {
 	if fp == "" {
 		return errors.New("ai: empty fingerprint")
 	}
 	if !json.Valid(result) {
 		return errors.New("ai: result is not valid JSON")
+	}
+	return nil
+}
+
+// PutTop is Put with extra top-level members, for a sidecar the engine's
+// report overlay reads outside by_fp. They last until the next write.
+func (s *Sidecar) PutTop(fp string, key CacheKey, result json.RawMessage, top map[string]any) error {
+	if err := checkEntry(fp, result); err != nil {
+		return err
 	}
 	sidecarMu.Lock()
 	defer sidecarMu.Unlock()
