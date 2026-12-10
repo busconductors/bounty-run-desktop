@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import EditPanel from './fixtures/EditPanel.svelte';
 import SettingsScreen from '../src/lib/settings/SettingsScreen.svelte';
 import { prefs, resetSettingsStore, settings } from '../src/lib/settings/store.svelte.js';
@@ -7,7 +7,7 @@ import { prefs, resetSettingsStore, settings } from '../src/lib/settings/store.s
 const SAVED = {
   schema: 1,
   launch: { Preset: 'standard', Intensity: 'intrusive', Proxy: '' },
-  app: { density: 'comfortable', pdfTheme: 'light' },
+  app: { density: 'comfortable', pdfTheme: 'light', theme: 'dark' },
   paths: { toolDirs: [] },
   data: { refreshIPIntelNextRun: false },
 };
@@ -93,8 +93,50 @@ describe('Settings screen shell', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('cannot read settings');
     expect(settings.value).toBeNull();
-    expect(prefs()).toEqual({ density: 'comfortable', pdfTheme: 'light' });
+    expect(prefs()).toEqual({ density: 'comfortable', pdfTheme: 'light', theme: 'dark' });
     expect(screen.getByRole('heading', { name: 'Launch defaults' })).toBeTruthy();
     expect(button('Save').disabled).toBe(true);
+  });
+});
+
+describe('app.theme round-trip', () => {
+  const appTheme = () => screen.getByRole('radiogroup', { name: 'App theme' });
+  const pick = (name) => fireEvent.click(within(appTheme()).getByRole('radio', { name }));
+  const checked = (name) => within(appTheme()).getByRole('radio', { name }).getAttribute('aria-checked');
+  async function openAppearance(api) {
+    await mountLoaded(api);
+    await fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+  }
+
+  test('defaults to dark and Save sends the chosen theme', async () => {
+    const api = { get: vi.fn(async () => fresh()), save: vi.fn(async (v) => v) };
+    await openAppearance(api);
+    expect(checked('Dark')).toBe('true');
+    await pick('Light');
+    await fireEvent.click(button('Save'));
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(api.save.mock.calls[0][0].app.theme).toBe('light');
+    await waitFor(() => expect(prefs().theme).toBe('light'));
+  });
+
+  test('Discard reverts the theme choice', async () => {
+    await openAppearance({ get: vi.fn(async () => fresh()) });
+    await pick('Light');
+    expect(checked('Light')).toBe('true');
+    await fireEvent.click(button('Discard changes'));
+    expect(checked('Dark')).toBe('true');
+    expect(button('Save').disabled).toBe(true);
+  });
+
+  test('Restore defaults applies the dark default', async () => {
+    const light = fresh();
+    light.app.theme = 'light';
+    const api = { get: vi.fn(async () => light), reset: vi.fn(async () => fresh()) };
+    await openAppearance(api);
+    expect(checked('Light')).toBe('true');
+    await fireEvent.click(button('Restore defaults'));
+    await fireEvent.click(button('Click again to confirm'));
+    await waitFor(() => expect(prefs().theme).toBe('dark'));
+    expect(checked('Dark')).toBe('true');
   });
 });

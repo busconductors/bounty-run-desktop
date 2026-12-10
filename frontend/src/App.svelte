@@ -9,9 +9,12 @@
   import Findings from './views/Findings.svelte';
   import Settings from './views/Settings.svelte';
   import { loadSettings } from './lib/settings/store.svelte.js';
+  import { startTheme } from './lib/theme.svelte.js';
 
   // Non-blocking; a failed load is recorded in the store, callers use defaults.
   loadSettings();
+  // Applies the saved theme to <html> now and after every Save.
+  startTheme();
 
   let active = $state(DEFAULT_VIEW);
   // The run Monitor follows: the last one launched, or one picked there.

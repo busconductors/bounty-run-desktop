@@ -36,6 +36,7 @@ var (
 	intensities = []string{"passive", "active", "intrusive"}
 	densities   = []string{"comfortable", "compact"}
 	pdfThemes   = []string{"light", "dark"}
+	themes      = []string{"dark", "light"} // "system" joins once the shell can resolve it
 	severities  = []string{"info", "low", "medium", "high", "critical"}
 )
 
@@ -77,6 +78,7 @@ type Launch struct {
 type App struct {
 	Density  string `json:"density"`
 	PDFTheme string `json:"pdfTheme"`
+	Theme    string `json:"theme"`
 }
 
 // Paths holds extra directories prepended to the engine's PATH.
@@ -94,7 +96,7 @@ func Defaults() Settings {
 	return Settings{
 		Schema: SchemaVersion,
 		Launch: Launch{Preset: "standard", Intensity: "intrusive"},
-		App:    App{Density: "comfortable", PDFTheme: "light"},
+		App:    App{Density: "comfortable", PDFTheme: "light", Theme: "dark"},
 		Paths:  Paths{ToolDirs: []string{}},
 	}
 }
@@ -140,6 +142,7 @@ func Validate(s Settings) (Settings, error) {
 	l.Intensity = oneOf(f, "launch.Intensity", l.Intensity, "intrusive", intensities)
 	s.App.Density = oneOf(f, "app.density", s.App.Density, "comfortable", densities)
 	s.App.PDFTheme = oneOf(f, "app.pdfTheme", s.App.PDFTheme, "light", pdfThemes)
+	s.App.Theme = oneOf(f, "app.theme", s.App.Theme, "dark", themes)
 
 	l.Proxy = text(f, "launch.Proxy", l.Proxy, maxStringLen)
 	if _, bad := f["launch.Proxy"]; !bad && l.Proxy != "" {
@@ -362,6 +365,8 @@ func repair(s Settings, ve *ValidationError) Settings {
 			s.App.Density = def.App.Density
 		case key == "app.pdfTheme":
 			s.App.PDFTheme = def.App.PDFTheme
+		case key == "app.theme":
+			s.App.Theme = def.App.Theme
 		case strings.HasPrefix(key, "launch."):
 			if fv := lv.FieldByName(strings.TrimPrefix(key, "launch.")); fv.IsValid() {
 				fv.Set(dv.FieldByName(strings.TrimPrefix(key, "launch.")))

@@ -6,6 +6,15 @@
          (exfiltration). No default-src or script-src, which could break the
          Wails runtime. -->
     <meta http-equiv="Content-Security-Policy" content="frame-src 'self'; child-src 'self'" />
+    <!-- Pre-paint theme: the settings load after first paint, so read the mirror
+         theme.svelte.js keeps in localStorage. Dark on anything unexpected. -->
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('br.theme.resolved') === 'light' ? 'light' : 'dark';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
     <title>Bounty Runner</title>
   </head>
   <body>

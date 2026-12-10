@@ -2,7 +2,7 @@
 // A failed load leaves value null so callers fall back to built-in defaults.
 import { settingsApi } from '../bridge/api.js';
 
-const FALLBACK_PREFS = Object.freeze({ density: 'comfortable', pdfTheme: 'light' });
+const FALLBACK_PREFS = Object.freeze({ density: 'comfortable', pdfTheme: 'light', theme: 'dark' });
 
 export const settings = $state({ loaded: false, value: null, error: '' });
 

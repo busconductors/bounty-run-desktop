@@ -25,7 +25,7 @@ func intp(n int) *int { return &n }
 func TestDefaults(t *testing.T) {
 	d := Defaults()
 	if d.Schema != 1 || d.Launch.Preset != "standard" || d.Launch.Intensity != "intrusive" ||
-		d.App.Density != "comfortable" || d.App.PDFTheme != "light" || d.Paths.ToolDirs == nil {
+		d.App.Density != "comfortable" || d.App.PDFTheme != "light" || d.App.Theme != "dark" || d.Paths.ToolDirs == nil {
 		t.Fatalf("defaults = %+v", d)
 	}
 	if _, err := Validate(d); err != nil {
@@ -56,7 +56,7 @@ func TestRoundTripPermsAndNoHeaders(t *testing.T) {
 		NucleiSeverity: "High, low,HIGH", NucleiC: 3, NucleiTimeout: 9, MaxParamURLs: 7, Retries: intp(2),
 		EvidenceMaxBody: 100, NoTrack: true, PreparedBy: "me", Team: "t",
 	}
-	s.App = App{Density: "compact", PDFTheme: "dark"}
+	s.App = App{Density: "compact", PDFTheme: "dark", Theme: "light"}
 	s.Paths.ToolDirs = []string{tool, tool + "/"}
 	s.Data.RefreshIPIntelNextRun = true
 	got, err := st.Save(s)
@@ -130,7 +130,7 @@ func TestEmptyEnumsNormalizeToDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Launch.Preset != "standard" || got.Launch.Intensity != "intrusive" || got.App.Density != "comfortable" || got.App.PDFTheme != "light" || got.Schema != 1 {
+	if got.Launch.Preset != "standard" || got.Launch.Intensity != "intrusive" || got.App.Density != "comfortable" || got.App.PDFTheme != "light" || got.App.Theme != "dark" || got.Schema != 1 {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -168,6 +168,8 @@ func TestValidationTable(t *testing.T) {
 		{"long team", func(s *Settings) { s.Launch.Team = strings.Repeat("x", 300) }, "launch.Team"},
 		{"bad density", func(s *Settings) { s.App.Density = "tiny" }, "app.density"},
 		{"bad theme", func(s *Settings) { s.App.PDFTheme = "blue" }, "app.pdfTheme"},
+		{"bad app theme", func(s *Settings) { s.App.Theme = "purple" }, "app.theme"},
+		{"system app theme not yet offered", func(s *Settings) { s.App.Theme = "system" }, "app.theme"},
 		{"relative tool dir", func(s *Settings) { s.Paths.ToolDirs = []string{"bin"} }, "paths.toolDirs"},
 		{"missing tool dir", func(s *Settings) { s.Paths.ToolDirs = []string{filepath.Join(good, "nope")} }, "paths.toolDirs"},
 		{"tool dir is file", func(s *Settings) { s.Paths.ToolDirs = []string{file} }, "paths.toolDirs"},
@@ -239,6 +241,53 @@ func TestLoadStripsProxyUserinfo(t *testing.T) {
 	}
 	if g.Launch.Preset != "standard" || g.App.Density != "comfortable" {
 		t.Errorf("missing keys not defaulted: %+v", g)
+	}
+}
+
+func TestLoadFillsMissingAppTheme(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	doc := `{"schema":1,"app":{"density":"compact","pdfTheme":"dark"}}`
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := st.Get(); g.App.Theme != "dark" || g.App.Density != "compact" || g.App.PDFTheme != "dark" {
+		t.Errorf("app = %+v", g.App)
+	}
+}
+
+func TestLoadAndSaveKeepAppTheme(t *testing.T) {
+	st, path := newStore(t)
+	s := Defaults()
+	s.App.Theme = "light"
+	if _, err := st.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := Open(path)
+	if err != nil || st2.Get().App.Theme != "light" {
+		t.Fatalf("reopen %+v %v", st2.Get().App, err)
+	}
+	if _, err := st.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if g := st.Get(); g.App.Theme != "dark" {
+		t.Errorf("reset theme = %q", g.App.Theme)
+	}
+}
+
+func TestLoadRepairsBadAppThemeOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	doc := `{"schema":1,"launch":{"Threads":9},"app":{"density":"compact","theme":"purple"}}`
+	_ = os.WriteFile(path, []byte(doc), 0o600)
+	st, err := Open(path)
+	if err == nil {
+		t.Fatal("want error describing reset fields")
+	}
+	if g := st.Get(); g.App.Theme != "dark" || g.App.Density != "compact" || g.Launch.Threads != 9 {
+		t.Errorf("got %+v", g)
 	}
 }
 

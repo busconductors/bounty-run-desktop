@@ -9,7 +9,11 @@
     { id: 'comfortable', label: 'Comfortable' },
     { id: 'compact', label: 'Compact' },
   ];
-  const THEMES = [
+  const APP_THEMES = [
+    { id: 'dark', label: 'Dark' },
+    { id: 'light', label: 'Light' },
+  ];
+  const PDF_THEMES = [
     { id: 'light', label: 'Light' },
     { id: 'dark', label: 'Dark' },
   ];
@@ -23,12 +27,18 @@
   </div>
 
   <div class="field">
-    <span class="label">Default PDF theme</span>
-    <Segmented options={THEMES} bind:value={draft.app.pdfTheme} label="Default PDF theme" />
+    <span class="label">App theme</span>
+    <Segmented options={APP_THEMES} bind:value={draft.app.theme} label="App theme" />
+    {#if errors['app.theme']}<p class="error">{errors['app.theme']}</p>{/if}
+  </div>
+
+  <div class="field">
+    <span class="label">Report PDF theme</span>
+    <Segmented options={PDF_THEMES} bind:value={draft.app.pdfTheme} label="Report PDF theme" />
     {#if errors['app.pdfTheme']}<p class="error">{errors['app.pdfTheme']}</p>{/if}
   </div>
 
-  <p class="hint">The app theme is dark-only, and reduced motion follows the OS.</p>
+  <p class="hint">The app theme applies after Save. It does not change exported reports, and reduced motion follows the OS.</p>
 </div>
 
 <style>
