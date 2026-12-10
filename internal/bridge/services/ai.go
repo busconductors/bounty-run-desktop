@@ -81,18 +81,13 @@ type TestResult struct {
 // draft, so the caller cannot choose where the stored key is sent.
 func (a *AI) Test(ctx context.Context) (TestResult, error) {
 	cfg := a.store.Get().AI
-	preset, _ := ai.PresetFor(cfg.Provider)
-	key, _, err := secrets.Lookup(cfg.Provider)
-	if err != nil && preset.KeyRequired {
-		return TestResult{}, err
-	}
-	provider, err := ai.New(ai.Config{Provider: cfg.Provider, Endpoint: cfg.Endpoint, Model: cfg.Model.Fast}, key.Reveal())
+	client, err := newProvider(cfg.Provider, cfg.Endpoint, cfg.Model.Fast)
 	if err != nil {
 		return TestResult{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
-	raw, usage, err := provider.Complete(ctx, ai.Request{
+	raw, usage, err := client.Complete(ctx, ai.Request{
 		System:    "This is a connection test.",
 		Messages:  []ai.Message{{Role: "user", Content: "Reply with ok set to true."}},
 		Schema:    json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`),

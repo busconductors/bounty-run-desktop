@@ -134,3 +134,33 @@ func TestSidecarLeavesUnreadableFileAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestSidecarPutTopAddsOverlayFields(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewSidecar(dir, "summary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := CacheKey{PromptVersion: "p1", Model: "m", Provider: "venice"}
+	if err := s.PutTop("h1", key, []byte(`{"a":1}`), map[string]any{"paragraphs": []string{"one"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "ai", "summary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		V          int
+		Paragraphs []string
+		ByFP       map[string]any `json:"by_fp"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil || doc.V != 1 || len(doc.Paragraphs) != 1 || doc.ByFP["h1"] == nil {
+		t.Fatalf("doc = %s (%v)", b, err)
+	}
+	if _, ok, err := s.Get("h1", key); !ok || err != nil {
+		t.Fatalf("get: %v %v", ok, err)
+	}
+	if err := s.PutTop("h1", key, []byte(`{}`), map[string]any{"v": 2}); err == nil {
+		t.Fatal("an overlay field must not replace a header field")
+	}
+}

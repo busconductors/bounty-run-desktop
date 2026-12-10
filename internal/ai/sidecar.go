@@ -53,7 +53,7 @@ func NewSidecar(runDir, feature string) (*Sidecar, error) {
 	if runDir == "" {
 		return nil, errors.New("ai: no run directory")
 	}
-	if !featureName.MatchString(feature) || feature == consentName {
+	if !featureName.MatchString(feature) || feature == consentName || feature == usageName {
 		return nil, fmt.Errorf("ai: invalid sidecar name %q", feature)
 	}
 	return &Sidecar{path: filepath.Join(runDir, sidecarDir, feature+".json")}, nil
@@ -102,6 +102,12 @@ func (s *Sidecar) Get(fp string, key CacheKey) (json.RawMessage, bool, error) {
 
 // Put stores the result for fp, replacing the file atomically.
 func (s *Sidecar) Put(fp string, key CacheKey, result json.RawMessage) error {
+	return s.PutTop(fp, key, result, nil)
+}
+
+// PutTop is Put with extra top-level members, for a sidecar the engine's
+// report overlay reads outside by_fp. They last until the next write.
+func (s *Sidecar) PutTop(fp string, key CacheKey, result json.RawMessage, top map[string]any) error {
 	if fp == "" {
 		return errors.New("ai: empty fingerprint")
 	}
@@ -117,7 +123,24 @@ func (s *Sidecar) Put(fp string, key CacheKey, result json.RawMessage) error {
 	doc.Model, doc.Provider, doc.PromptVersion = key.Model, key.Provider, key.PromptVersion
 	doc.ByFP[fp] = result
 	doc.Keys[fp] = key
-	return writeJSON(s.path, doc)
+	if len(top) == 0 {
+		return writeJSON(s.path, doc)
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("ai: encode sidecar: %w", err)
+	}
+	var merged map[string]any
+	if err := json.Unmarshal(b, &merged); err != nil {
+		return fmt.Errorf("ai: encode sidecar: %w", err)
+	}
+	for name, v := range top {
+		if _, taken := merged[name]; taken {
+			return fmt.Errorf("ai: overlay field %q is reserved", name)
+		}
+		merged[name] = v
+	}
+	return writeJSON(s.path, merged)
 }
 
 // writeJSON writes v as a 0600 file through a temporary file and a rename.
