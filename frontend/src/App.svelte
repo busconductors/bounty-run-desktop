@@ -7,6 +7,11 @@
   import Doctor from './views/Doctor.svelte';
   import Runs from './views/Runs.svelte';
   import Findings from './views/Findings.svelte';
+  import Settings from './views/Settings.svelte';
+  import { loadSettings } from './lib/settings/store.svelte.js';
+
+  // Non-blocking; a failed load is recorded in the store, callers use defaults.
+  loadSettings();
 
   let active = $state(DEFAULT_VIEW);
   // The run Monitor follows: the last one launched, or one picked there.
@@ -45,6 +50,8 @@
       <Findings run={findingsRun} />
     {:else if view.id === 'doctor'}
       <Doctor />
+    {:else if view.id === 'settings'}
+      <Settings onopendoctor={() => (active = 'doctor')} />
     {:else}
       <PlaceholderView title={view.label} />
     {/if}
