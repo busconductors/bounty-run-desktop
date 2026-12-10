@@ -196,6 +196,9 @@ func scrubError(err error, key string) error {
 func newHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: 3 * time.Minute,
+		// Redirects are returned, not followed: they could carry the key
+		// (x-api-key is forwarded across hosts) to somewhere else.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			Proxy:                 nil,
 			DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,

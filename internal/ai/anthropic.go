@@ -20,7 +20,10 @@ type anthropicClient struct {
 }
 
 func newAnthropicClient(endpoint, model, key string) *anthropicClient {
+	// The environment is ignored: ANTHROPIC_BASE_URL or ANTHROPIC_AUTH_TOKEN
+	// must not redirect the key or add credentials of their own.
 	opts := []option.RequestOption{
+		option.WithoutEnvironmentDefaults(),
 		option.WithAPIKey(key),
 		option.WithHTTPClient(newHTTPClient()),
 	}

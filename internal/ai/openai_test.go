@@ -25,7 +25,7 @@ func TestOpenAIRoundTrip(t *testing.T) {
 	if string(raw) != `{"verdict":"ok"}` {
 		t.Fatalf("raw=%s", raw)
 	}
-	if u.InputTokens != 12 || u.OutputTokens != 5 || u.CacheReadTokens != 3 {
+	if u.InputTokens != 9 || u.OutputTokens != 5 || u.CacheReadTokens != 3 {
 		t.Fatalf("usage=%+v", u)
 	}
 	if c.path != "/v1/chat/completions" {

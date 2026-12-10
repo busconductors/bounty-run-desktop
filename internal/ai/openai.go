@@ -120,7 +120,8 @@ func (c *openAIClient) Complete(ctx context.Context, req Request) (json.RawMessa
 		return fail(errors.New("model output is not valid JSON"))
 	}
 	usage := Usage{
-		InputTokens:     out.Usage.PromptTokens,
+		// prompt_tokens includes the cached ones; keep the two disjoint.
+		InputTokens:     max(0, out.Usage.PromptTokens-out.Usage.PromptTokensDetails.CachedTokens),
 		OutputTokens:    out.Usage.CompletionTokens,
 		CacheReadTokens: out.Usage.PromptTokensDetails.CachedTokens,
 	}
