@@ -117,7 +117,8 @@ class TestWriteRunSummary(DashboardTestCase):
             "url": "https://example.com/a", "host": "example.com", "evidence": "",
         }
         doc = self._summary(findings=[finding]).read_text()
-        self.assertNotIn("<script", doc)
+        # Inline scripts (filter DSL) are allowed; external ones are not.
+        self.assertNotRegex(doc, r"<script[^>]*\ssrc=")
         self.assertNotRegex(doc, r'(?:src|href)=["\']?https?://')
 
     def test_empty_findings_state(self):
@@ -294,3 +295,164 @@ class TestVerdictLine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class ScreenshotGridTests(unittest.TestCase):
+    def test_grid_embeds_pngs_as_constrained_base64(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            (shots / "a.example.com_443.png").write_bytes(b"\x89PNG\r\n\x1a\nDATA")
+            html = dashboard_mod._screenshots_html(Path(d))
+        self.assertIn("data:image/png;base64,", html)
+        self.assertIn("a.example.com_443", html)
+        self.assertIn("max-width", html)
+
+    def test_grid_empty_without_screenshots(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(dashboard_mod._screenshots_html(Path(d)), "")
+
+    def test_grid_skips_oversized_and_caps_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            for i in range(30):
+                (shots / f"h{i:02d}_80.png").write_bytes(b"\x89PNG")
+            (shots / "big_80.png").write_bytes(b"0" * (dashboard_mod.SHOT_MAX_BYTES + 1))
+            html = dashboard_mod._screenshots_html(Path(d))
+        self.assertEqual(html.count("<img"), dashboard_mod.SHOT_MAX_COUNT)
+        self.assertNotIn("big_80", html)
+
+    def test_summary_includes_grid(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            (shots / "a.example.com_443.png").write_bytes(b"\x89PNG")
+            out = write_run_summary(d, "example.com", [], [], [], run_time="t", subdomains=0,
+                                    live_hosts=0, cloudflare=False)
+            self.assertIn("a.example.com_443", out.read_text())
+
+
+class ScreenshotGalleryTests(unittest.TestCase):
+    def _gallery(self, findings=None, names=("a.example.com_443", "b.example.com_80")):
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d) / "screenshots"
+            shots.mkdir()
+            for n in names:
+                (shots / f"{n}.png").write_bytes(b"\x89PNG\r\n\x1a\nDATA")
+            return dashboard_mod._screenshots_html(Path(d), findings)
+
+    def test_gallery_controls_and_assets(self):
+        html = self._gallery()
+        for needle in ('id="brg"', 'id="brg-status"', 'id="brg-text"',
+                       'id="brg-modal"', "localStorage", "brg-reviewed"):
+            self.assertIn(needle, html)
+        self.assertEqual(html.count("<img"), 2)
+
+    def test_gallery_no_external_references(self):
+        html = self._gallery()
+        for bad in ("http://", "https://", "fetch(", "XMLHttpRequest", "<link"):
+            self.assertNotIn(bad, html)
+
+    def test_localstorage_is_guarded(self):
+        html = self._gallery()
+        self.assertIn("try{", html.replace(" ", ""))
+        self.assertIn("catch", html)
+
+    def test_status_class_from_finding_data(self):
+        findings = [
+            {"template": "screenshot:a.example.com:443", "status_code": 404},
+            {"template": "screenshot:b.example.com:80", "status": "200"},
+        ]
+        html = self._gallery(findings)
+        self.assertIn('data-status-class="4xx"', html)
+        self.assertIn('data-status-class="2xx"', html)
+
+    def test_status_class_unknown_when_absent(self):
+        html = self._gallery()
+        self.assertIn('data-status-class="unknown"', html)
+
+    def test_item_attributes_escaped(self):
+        html = self._gallery(names=("x_80",))
+        self.assertIn('data-name="x_80"', html)
+        self.assertIn('data-key="x_80"', html)
+
+    def test_run_id_attribute(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d) / "example.com" / "20260101"
+            (run / "screenshots").mkdir(parents=True)
+            (run / "screenshots" / "a_80.png").write_bytes(b"\x89PNG")
+            html = dashboard_mod._screenshots_html(run)
+        self.assertIn('data-run-id="example.com/20260101"', html)
+
+
+def _summary_html(findings):
+    with tempfile.TemporaryDirectory() as d:
+        out = write_run_summary(d, "example.com", findings, [], [], run_time="t",
+                                subdomains=0, live_hosts=0, cloudflare=False)
+        return out.read_text()
+
+
+class FindingsFilterMarkupTests(unittest.TestCase):
+    FINDINGS = [
+        {"severity": "high", "template": "panel:grafana", "name": "Grafana",
+         "host": "a.example.com", "url": "https://a.example.com:8443/login"},
+        {"severity": "low", "template": "tls:weak-cipher", "name": "TLS",
+         "host": "b.example.com", "url": "http://b.example.com/"},
+    ]
+
+    def test_rows_carry_data_attributes(self):
+        html = _summary_html(self.FINDINGS)
+        self.assertIn('data-host="a.example.com"', html)
+        self.assertIn('data-port="8443"', html)
+        self.assertIn('data-severity="high"', html)
+        self.assertIn('data-template="panel:grafana"', html)
+        self.assertIn('data-category="panel"', html)
+        self.assertIn('data-status="new"', html)
+        self.assertIn('data-port="80"', html)
+        self.assertIn('data-category="tls"', html)
+
+    def test_attributes_are_escaped(self):
+        f = [{"severity": "high", "template": 't"><script>x', "name": "n",
+              "host": 'h"><b>', "url": ""}]
+        html = _summary_html(f)
+        self.assertNotIn('data-host="h"><b>', html)
+        self.assertIn("&quot;", html)
+
+    def test_filter_box_and_script_present_offline(self):
+        html = _summary_html(self.FINDINGS)
+        for needle in ('id="brf-q"', 'id="brf-err"', "BRFilterDSL"):
+            self.assertIn(needle, html)
+        for bad in ("fetch(", "XMLHttpRequest", "<link", "src=\"http"):
+            self.assertNotIn(bad, html)
+
+    def test_no_filter_box_without_findings(self):
+        self.assertNotIn('id="brf-q"', _summary_html([]))
+
+    def test_assets_expose_dsl(self):
+        from runner import _report_assets as a
+        self.assertIn("BRFilterDSL", a.FILTER_DSL_JS)
+        self.assertIn("globalThis", a.FILTER_DSL_JS)
+        for field in ("host", "port", "severity", "template", "category", "status"):
+            self.assertIn(field, a.FILTER_DSL_JS)
+
+
+class FilterDslJsTests(unittest.TestCase):
+    """Run the node:test suite against the JS shipped in _report_assets."""
+
+    def test_node_suite(self):
+        import os
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node not on PATH")
+        from runner import _report_assets as a
+        suite = Path(__file__).resolve().parent / "js" / "filter_dsl.test.mjs"
+        with tempfile.TemporaryDirectory() as d:
+            js = Path(d) / "filter_dsl.js"
+            js.write_text(a.FILTER_DSL_JS)
+            env = dict(os.environ, BR_FILTER_DSL_JS=str(js))
+            r = subprocess.run([node, "--test", str(suite)], env=env,
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

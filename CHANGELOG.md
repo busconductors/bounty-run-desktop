@@ -3,6 +3,18 @@
 All notable changes to Bounty Runner are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.0] - 2026-12-10
+
+### Added
+
+- **SAN → subdomain feedback** — certificate SAN names from nmap feed new in-scope subdomains; `san-lead` findings for IP targets.
+- **naabu port discovery** — optional naabu fast-discovery feeds the nmap service scan as a child `ports` stage (`--naabu`).
+- **service map** — nmap-found web ports are routed into the vuln, tech and noauth stages.
+- **screenshot stage `shots`** — headless Chromium/Playwright captures of live web services with report thumbnails.
+- **screenshot gallery + findings filter** — a filterable gallery and a `field:value` query DSL in the static report.
+- **`svcenum` stage** — read-only DNS, LDAP, NFS and SMB service enumeration, opt-in.
+- **run diff** — `bounty-run diff <runA> <runB>` compares two runs by fingerprint.
+
 ## [1.7.0] - 2026-12-10
 
 ### Added
