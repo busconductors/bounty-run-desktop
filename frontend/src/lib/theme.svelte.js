@@ -1,7 +1,7 @@
 // App theme: resolves the saved setting to 'dark' | 'light', writes it to
 // <html data-theme> (always, so the DOM state is explicit) and mirrors the
 // resolved value to localStorage for the pre-paint script in index.html.
-import { prefs } from './settings/store.svelte.js';
+import { prefs, settings } from './settings/store.svelte.js';
 
 export const THEME_STORAGE_KEY = 'br.theme.resolved';
 
@@ -25,10 +25,13 @@ export function applyTheme(resolved) {
 const wantedTheme = () => prefs().theme;
 
 // Applies the theme now and again whenever the saved settings change, so Save
-// switches it live. Returns a stop function.
+// switches it live. Until settings have loaded it leaves the pre-paint theme
+// (and its localStorage mirror) alone, so a light user sees no dark flash.
+// Returns a stop function.
 export function startTheme() {
   return $effect.root(() => {
     $effect(() => {
+      if (!settings.loaded) return;
       applyTheme(resolveTheme(wantedTheme()));
     });
   });

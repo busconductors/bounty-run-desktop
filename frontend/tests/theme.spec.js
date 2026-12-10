@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { applyTheme, resolveTheme, startTheme, THEME_STORAGE_KEY } from '../src/lib/theme.svelte.js';
-import { applySaved, resetSettingsStore } from '../src/lib/settings/store.svelte.js';
+import { applySaved, loadSettings, resetSettingsStore } from '../src/lib/settings/store.svelte.js';
 
 const saved = (theme) => ({ schema: 1, app: { density: 'comfortable', pdfTheme: 'light', theme } });
 const attr = () => document.documentElement.dataset.theme;
@@ -50,8 +50,21 @@ describe('applyTheme', () => {
 });
 
 describe('startTheme', () => {
-  test('defaults to dark before settings load', () => {
+  test('leaves the pre-paint theme and its mirror alone until settings load', () => {
+    document.documentElement.dataset.theme = 'light';
+    localStorage.setItem(THEME_STORAGE_KEY, 'light');
     stop = startTheme();
+    flushSync();
+    expect(attr()).toBe('light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    applySaved(saved('light'));
+    flushSync();
+    expect(attr()).toBe('light');
+  });
+  test('a failed settings load falls back to dark', async () => {
+    document.documentElement.dataset.theme = 'light';
+    stop = startTheme();
+    await loadSettings({ get: () => Promise.reject(new Error('boom')) });
     flushSync();
     expect(attr()).toBe('dark');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
@@ -74,6 +87,7 @@ describe('startTheme', () => {
   });
   test('stopping detaches it', () => {
     stop = startTheme();
+    applySaved(saved('dark'));
     flushSync();
     stop();
     applySaved(saved('light'));
