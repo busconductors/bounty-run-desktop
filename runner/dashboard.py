@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import categories, evidence, finding, report, tracker
+from . import narrative as narrative_mod
 
 # Canonical severity ordering for display / filter dropdowns. Derived from the
 # single source of truth in runner.finding (excludes the "unknown" sentinel).
@@ -924,13 +925,15 @@ def write_run_summary(outdir, target, findings, content, origins, *,
                       meta=None, stages=None, metrics=None, out_of_scope=None,
                       provenance=None, evidence_index=None, narrative=None,
                       client=None, engagement=None, prepared_by=None,
-                      team=None) -> Path:
+                      team=None, ai_summary=None) -> Path:
     """Write the self-contained engagement report to ``outdir/summary.html``.
 
     Assembles cover, executive summary, scope and methodology, findings by
     severity (with narrative and evidence when supplied), and an appendix.
     ``narrative`` maps finding fingerprint -> narrative dict; ``evidence_index``
     is the evidence store index used to read back reproduction material.
+    AI-suggested text arrives pre-merged in ``narrative`` (marked per field) and
+    ``ai_summary`` (``{"paragraphs": [...]}``, replacing the executive-summary lede).
     """
     # Deferred: engagement_report imports ``esc`` from this module.
     from . import engagement_report
@@ -948,13 +951,16 @@ def write_run_summary(outdir, target, findings, content, origins, *,
 
     outdir = Path(outdir)
     cards = []
+    by_fp = {}  # first finding per fingerprint: the one that carries the anchor
     for f in unique:
         fp = finding.fingerprint_of(
             *(str(f.get(k) or "") for k in ("template", "host", "url")))
+        anchor = None if fp in by_fp else f"f-{fp}"
+        by_fp.setdefault(fp, f)
         nar = (narrative or {}).get(fp) or {}
         ev = (evidence.finding_evidence(outdir, evidence_index, fp)
               if evidence_index else [])
-        cards.append(engagement_report.render_finding(f, nar, ev))
+        cards.append(engagement_report.render_finding(f, nar, ev, anchor=anchor))
 
     stage_names = [s if isinstance(s, str) else str(s.get("name") or s.get("id") or "")
                    for s in (stages or [])]
@@ -963,11 +969,15 @@ def write_run_summary(outdir, target, findings, content, origins, *,
             target, client=client, engagement=engagement,
             prepared_by=prepared_by, team=team, run_time=run_time,
             target_ip=target_ip)
-        + engagement_report.render_exec_summary(sev_counts, headline)
+        + engagement_report.render_exec_summary(
+            sev_counts, headline,
+            ai_paragraphs=(ai_summary or {}).get("paragraphs"),
+            ai_label=narrative_mod.AI_LABEL)
         + engagement_report.render_scope_methodology(
             target, stage_names, out_of_scope,
             subdomains=subdomains, live_hosts=live_hosts)
         + engagement_report._section("03", "Findings")
+        + "".join(engagement_report.render_cluster(c, by_fp) for c in report.cluster(unique))
         + "".join(cards)
         + engagement_report.render_appendix(
             provenance, _appendix_raw_panels(origins, content, cloudflare))
