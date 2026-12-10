@@ -331,3 +331,33 @@ func TestSettingsToolDirsCallbackAndInfo(t *testing.T) {
 		t.Error("neither engine nor error")
 	}
 }
+
+func TestSettingsOpenOutputsAndClearRefresh(t *testing.T) {
+	store, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	svc := &Settings{store: store, outputsRoot: "/out/root", open: func(p string) error { opened = append(opened, p); return nil }}
+	if err := svc.OpenOutputs(); err != nil || !reflect.DeepEqual(opened, []string{"/out/root"}) {
+		t.Fatalf("opened %v err %v", opened, err)
+	}
+	if svc.Info().OutputsRoot != "/out/root" {
+		t.Errorf("info = %+v", svc.Info())
+	}
+	if err := (&Settings{store: store}).OpenOutputs(); err == nil {
+		t.Error("open without root succeeded")
+	}
+	s := svc.Get()
+	s.Data.RefreshIPIntelNextRun = true
+	if _, err := svc.Save(s); err != nil || !svc.Get().Data.RefreshIPIntelNextRun {
+		t.Fatalf("save: %v", err)
+	}
+	if err := svc.ClearRefreshIPIntel(); err != nil || svc.Get().Data.RefreshIPIntelNextRun {
+		t.Fatalf("clear: %v", err)
+	}
+	reopened, err := settings.Open(store.Path())
+	if err != nil || reopened.Get().Data.RefreshIPIntelNextRun {
+		t.Fatalf("not persisted: %v", err)
+	}
+}

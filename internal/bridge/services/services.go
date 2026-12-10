@@ -262,6 +262,9 @@ func (r *Runs) ServiceShutdown() error {
 // Settings serves the Settings screen.
 type Settings struct {
 	store *settings.Store
+	// outputsRoot is the read-only outputs root; open launches the OS handler.
+	outputsRoot string
+	open        func(path string) error
 	// onToolDirsChanged runs after a Save or Reset that changed the tool dirs.
 	onToolDirsChanged func()
 }
@@ -273,12 +276,13 @@ type SettingsInfo struct {
 	EngineError       string   `json:"engineError"`
 	AppVersion        string   `json:"appVersion"`
 	SuggestedToolDirs []string `json:"suggestedToolDirs"`
+	OutputsRoot       string   `json:"outputsRoot"`
 }
 
 // Info returns where the settings live, which engine is used (or why none
 // is), the app version and tool directories worth suggesting.
 func (s *Settings) Info() SettingsInfo {
-	info := SettingsInfo{ConfigPath: s.store.Path(), AppVersion: version.Value}
+	info := SettingsInfo{ConfigPath: s.store.Path(), AppVersion: version.Value, OutputsRoot: s.outputsRoot}
 	if bin, err := runs.EngineBin(); err != nil {
 		info.EngineError = err.Error()
 	} else {
@@ -288,6 +292,18 @@ func (s *Settings) Info() SettingsInfo {
 	info.SuggestedToolDirs = settings.SuggestedToolDirs(os.Getenv, home, s.store.ToolDirs())
 	return info
 }
+
+// OpenOutputs opens the outputs root in the OS file manager. The path is the
+// stored root; nothing from the caller is used.
+func (s *Settings) OpenOutputs() error {
+	if s.open == nil || s.outputsRoot == "" {
+		return errors.New("outputs folder unavailable")
+	}
+	return s.open(s.outputsRoot)
+}
+
+// ClearRefreshIPIntel turns the one-shot "refresh IP-intel on next run" off.
+func (s *Settings) ClearRefreshIPIntel() error { return s.store.SetRefreshIPIntel(false) }
 
 // notifyIfToolDirsChanged fires the callback when the tool dirs differ from before.
 func (s *Settings) notifyIfToolDirsChanged(before []string) {
@@ -372,7 +388,7 @@ func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store) []appl
 		application.NewServiceWithOptions(&Findings{svc: findings.New(svc.RunDir)}, opts),
 		application.NewServiceWithOptions(&Reports{root: svc.Root(), runDir: svc.RunDir, open: openWithOS}, opts),
 		application.NewServiceWithOptions(&Doctor{svc: doctor.New(cat)}, opts),
-		application.NewServiceWithOptions(&Settings{store: store, onToolDirsChanged: func() {
+		application.NewServiceWithOptions(&Settings{store: store, outputsRoot: svc.Root(), open: openWithOS, onToolDirsChanged: func() {
 			// Drop the stale report now, then re-check off the call path.
 			cat.InvalidateDoctor()
 			go func() { _, _ = cat.RecheckDoctor() }()

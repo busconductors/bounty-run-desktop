@@ -10,13 +10,15 @@
   import LaunchDefaultsPanel from './LaunchDefaultsPanel.svelte';
   import AppearancePanel from './AppearancePanel.svelte';
   import ToolsPanel from './ToolsPanel.svelte';
+  import DataPanel from './DataPanel.svelte';
+  import { applySavedDataFlag } from '../launch/session.svelte.js';
   import { applySaved, loadSettings, settings } from './store.svelte.js';
 
   let { api = settingsApi, onopendoctor = undefined, panels = {} } = $props();
 
   // Section id -> panel component (LaunchDefaultsPanel, AppearancePanel,
   // ToolsPanel, DataPanel as they land).
-  const DEFAULT_PANELS = { launch: LaunchDefaultsPanel, appearance: AppearancePanel, tools: ToolsPanel };
+  const DEFAULT_PANELS = { launch: LaunchDefaultsPanel, appearance: AppearancePanel, tools: ToolsPanel, data: DataPanel };
   const panelFor = (id) => panels[id] ?? DEFAULT_PANELS[id] ?? null;
 
   const SECTIONS = [
@@ -63,6 +65,8 @@
     try {
       const saved = await api.save($state.snapshot(draft));
       applySaved(saved);
+      // One-shot refresh saved on mid-session: pre-check the Launch form too.
+      applySavedDataFlag(saved);
       draft = clone(saved);
       status = 'Saved';
     } catch (e) {

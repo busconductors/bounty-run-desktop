@@ -24,7 +24,7 @@
 
   const PREVIEW_DELAY_MS = 120;
 
-  let { api, form = $bindable(createForm()), defaults = undefined, onlaunched = undefined, onopendoctor = undefined } = $props();
+  let { api, form = $bindable(createForm()), defaults = undefined, onlaunched = undefined, onstarted = undefined, onopendoctor = undefined } = $props();
 
   let stages = $state([]);
   let modifiers = $state([]);
@@ -145,7 +145,9 @@
     launching = true;
     launchError = null;
     try {
-      const ref = await api.start(JSON.parse(previewKey));
+      const request = JSON.parse(previewKey);
+      const ref = await api.start(request);
+      onstarted?.(request);
       onlaunched?.(ref);
     } catch (error) {
       const cause = error?.cause;

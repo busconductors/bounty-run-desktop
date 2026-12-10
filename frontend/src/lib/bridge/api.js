@@ -58,4 +58,6 @@ export const settingsApi = Object.freeze({
   save: (s) => call('Settings.Save', s),
   reset: () => call('Settings.Reset'),
   info: () => call('Settings.Info'),
+  openOutputs: () => call('Settings.OpenOutputs'),
+  clearRefreshIPIntel: () => call('Settings.ClearRefreshIPIntel'),
 });
