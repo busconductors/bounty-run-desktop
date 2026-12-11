@@ -24,6 +24,7 @@ build/linux/appimage/work/
 id_rsa*
 id_ed25519*
 secrets.*
+!internal/secrets/secrets.go
 *secret*.json
 *secret*.yaml
 *secret*.yml
