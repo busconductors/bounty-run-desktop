@@ -745,3 +745,24 @@ func TestEngineEnvNamesTheOutputsRootAsData(t *testing.T) {
 		t.Fatalf("BOUNTY_RUN_DATA = %q, want %q", last, root)
 	}
 }
+
+// Windows variable names ignore case and the usual spelling is "Path". Missing
+// it would replace the engine's PATH with the tool directories alone.
+func TestEngineEnvPathNameCase(t *testing.T) {
+	old := goos
+	t.Cleanup(func() { goos = old })
+	dirs := []string{"/tools"}
+
+	for _, c := range []struct{ goos, inherited, want string }{
+		{"windows", "Path=/system", runs.PathEnv(dirs, "/system")},
+		{"windows", "PATH=/system", runs.PathEnv(dirs, "/system")},
+		{"linux", "Path=/system", runs.PathEnv(dirs, "")}, // a different variable
+		{"linux", "PATH=/system", runs.PathEnv(dirs, "/system")},
+	} {
+		goos = c.goos
+		env := buildEngineEnv([]string{c.inherited, "HOME=/h"}, dirs)
+		if got := env[len(env)-1]; got != c.want {
+			t.Errorf("%s with %q: added %q, want %q", c.goos, c.inherited, got, c.want)
+		}
+	}
+}

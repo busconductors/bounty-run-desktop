@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -226,6 +227,9 @@ func (c *Catalog) currentToolDirs() []string {
 	return c.toolDirs()
 }
 
+// goos selects the platform rules below; tests override it.
+var goos = runtime.GOOS
+
 // engineEnv is the environment the default exec gives the engine: the
 // process's own, minus the proxy and header secrets, with any tool
 // directories prepended to PATH and the outputs root as the data directory,
@@ -248,7 +252,8 @@ func buildEngineEnv(environ, toolDirs []string) []string {
 	if len(toolDirs) > 0 {
 		inherited := ""
 		for _, e := range env {
-			if v, ok := strings.CutPrefix(e, "PATH="); ok {
+			k, v, ok := strings.Cut(e, "=")
+			if ok && (k == "PATH" || goos == "windows" && strings.EqualFold(k, "PATH")) {
 				inherited = v
 			}
 		}
