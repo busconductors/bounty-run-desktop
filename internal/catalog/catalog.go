@@ -820,6 +820,7 @@ func runEngine(env []string, bin string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	hideConsole(cmd)
 	cmd.Env = env
 	stdout := &capped{max: maxReportBytes}
 	stderr := &capped{max: maxStderrBytes}
