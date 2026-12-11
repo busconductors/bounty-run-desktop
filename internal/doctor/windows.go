@@ -61,6 +61,11 @@ var windowsTools = map[string]windowsMethod{
 	"whatweb":   {url: "https://github.com/urbanadventurer/WhatWeb/wiki/Installation"},
 }
 
+// windowsUnavailable are the engine's tools with no Windows install method.
+var windowsUnavailable = map[string]bool{
+	"ldapsearch": true, "showmount": true, "smbclient": true, "metis-autocheck": true,
+}
+
 // method is the Windows method for name that can be used on this machine.
 func (s *Service) method(name string) windowsMethod {
 	m := windowsTools[name]

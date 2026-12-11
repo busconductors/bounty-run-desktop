@@ -48,6 +48,9 @@
     (report?.rows ?? []).some((r) => !r.optional && !r.action && (r.status === 'missing' || r.status === 'error')),
   );
 
+  // Only Windows reports these.
+  const unavailable = $derived((report?.rows ?? []).filter((r) => r.status === 'unavailable').length);
+
   run(() => api.report());
 </script>
 
@@ -55,7 +58,7 @@
   <header class="bar">
     <span class="summary">
       {#if report && report.missing > 0}{report.missing} {report.missing === 1 ? 'tool' : 'tools'} missing
-      {:else if report}All tools present
+      {:else if report}{unavailable ? 'All available tools present' : 'All tools present'}
       {:else if busy}Checking tools…{/if}
     </span>
     <span class="actions">
@@ -65,6 +68,11 @@
       <Button variant="primary" disabled={busy} onclick={() => run(() => api.recheck())}>Re-check</Button>
     </span>
   </header>
+  {#if unavailable}
+    <p class="note" role="note">
+      {unavailable} {unavailable === 1 ? 'tool is' : 'tools are'} not available on Windows. This is expected: scans run, and the stages that use {unavailable === 1 ? 'it' : 'them'} are limited.
+    </p>
+  {/if}
   {#if installError}<p class="error" role="alert">Install failed: {installError}</p>{/if}
   {#if error}<p class="error" role="alert">Tool check failed: {error}</p>{/if}
   {#if report}<DoctorTable rows={report.rows ?? []} {busy} oninstall={api.install ? (name) => install(() => api.install(name)) : undefined} />{/if}
@@ -74,6 +82,7 @@
   .screen { padding: var(--s4); }
   .bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s4); color: var(--tx-mid); }
   .actions { display: inline-flex; gap: var(--s3); }
+  .note { margin-bottom: var(--s4); color: var(--tx-mid); }
   /* Install errors carry the installer's output, one line each. */
   .error { color: var(--st-failed); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

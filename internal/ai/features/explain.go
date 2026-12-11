@@ -197,7 +197,7 @@ func explainMessage(runDir, stage string, in ExplainInput) (string, error) {
 		// Names and status only: paths and guidance name local directories.
 		tools := []string{fmt.Sprintf("%d tools not ready", in.Doctor.Missing)}
 		for _, r := range in.Doctor.Rows {
-			if r.Status == doctor.StatusOK {
+			if r.Status == doctor.StatusOK || r.Status == doctor.StatusUnavailable {
 				continue
 			}
 			s := r.Name + ": " + r.Status

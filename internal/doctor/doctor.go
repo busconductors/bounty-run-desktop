@@ -23,6 +23,8 @@ const (
 	StatusError   = "error"
 	// StatusNeedsPath: installed, but in a directory that is not on PATH.
 	StatusNeedsPath = "needs_path"
+	// StatusUnavailable: not installed, and there is no way to on this system.
+	StatusUnavailable = "unavailable"
 )
 
 // Row is one tool.
@@ -38,7 +40,8 @@ type Row struct {
 	Action string `json:"action,omitempty"`
 }
 
-// Report is the Doctor screen's data. Missing counts the not-ready rows (missing or needs_path).
+// Report is the Doctor screen's data. Missing counts the not-ready rows (missing or needs_path),
+// not the unavailable ones.
 type Report struct {
 	Rows    []Row `json:"rows"`
 	Missing int   `json:"missing"`
@@ -124,6 +127,11 @@ func (s *Service) shape(d catalog.Doctor, err error) (Report, error) {
 		// A modifier named after its tool (amass) is affected too.
 		if slices.Contains(d.MissingByStage[t.Name], t.Name) && !slices.Contains(r.Affects, t.Name) {
 			r.Affects = append(r.Affects, t.Name)
+		}
+		if s.goos == "windows" && r.Status == StatusMissing && windowsUnavailable[t.Name] {
+			r.Status = StatusUnavailable
+			r.Action = ActionNone
+			r.Guidance = "Not available on Windows; stages that use " + t.Name + " are limited"
 		}
 		if r.Status == StatusNeedsPath {
 			rep.Missing++

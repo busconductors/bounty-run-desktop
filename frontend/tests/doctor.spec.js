@@ -123,3 +123,25 @@ describe('Doctor', () => {
     expect(screen.queryByText(/engine not found/)).toBeNull();
   });
 });
+
+describe('Doctor on Windows', () => {
+  const base = { version: '', path: '', optional: true, affects: ['svcenum'] };
+  const unavailable = { ...base, name: 'smbclient', status: 'unavailable', action: 'none', guidance: 'Not available on Windows' };
+
+  test('an unavailable tool is labelled, explained and not counted as missing', async () => {
+    const api = { report: vi.fn(async () => ({ rows: [unavailable], missing: 0 })), recheck: vi.fn(), install: vi.fn() };
+    render(DoctorScreen, { api });
+    const row = await waitFor(() => document.querySelector('[data-tool="smbclient"]') ?? expect.fail('no row'));
+    expect(row.querySelector('.status').textContent).toBe('Not on Windows');
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(screen.getByText(/all available tools present/i)).toBeTruthy();
+    expect(screen.getByRole('note').textContent).toMatch(/1 tool is not available on Windows.*expected/i);
+  });
+
+  test('no note when every tool is available', async () => {
+    const api = { report: vi.fn(async () => REPORT), recheck: vi.fn() };
+    render(DoctorScreen, { api });
+    await waitFor(() => expect(screen.getByText(/1 tool missing/i)).toBeTruthy());
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+});

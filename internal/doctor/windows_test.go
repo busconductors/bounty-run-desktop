@@ -207,3 +207,36 @@ func TestWingetFailureKeepsTheReason(t *testing.T) {
 		t.Errorf("tail has %d lines: %q", n, long)
 	}
 }
+
+func TestWindowsUnavailableTools(t *testing.T) {
+	h := onWindows(false)
+	rep, err := h.Report()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every other missing row of windowsJSON counts; smbclient does not.
+	if rep.Missing != 8 {
+		t.Errorf("missing = %d, want 8", rep.Missing)
+	}
+	rows := rowsByName(t, h.Service)
+	if r := rows["smbclient"]; r.Status != StatusUnavailable || r.Action != ActionNone || !strings.Contains(r.Guidance, "Not available on Windows") {
+		t.Errorf("smbclient = %+v", r)
+	}
+	// A tool this app does not know about is not declared unavailable.
+	if r := rows["brand-new"]; r.Status != StatusMissing {
+		t.Errorf("brand-new status = %q", r.Status)
+	}
+	for _, name := range []string{"ldapsearch", "showmount", "smbclient", "metis-autocheck"} {
+		if !windowsUnavailable[name] {
+			t.Errorf("%s is not marked unavailable", name)
+		}
+	}
+}
+
+func TestUnavailableIsWindowsOnly(t *testing.T) {
+	h := onWindows(false)
+	h.goos = "linux"
+	if r := rowsByName(t, h.Service)["smbclient"]; r.Status != StatusMissing {
+		t.Errorf("linux smbclient status = %q", r.Status)
+	}
+}

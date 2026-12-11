@@ -36,6 +36,7 @@ func explainInput() ExplainInput {
 	return ExplainInput{
 		LogTail: "[!] nuclei not found\n  $ curl -H 'Authorization: Bearer HDR-SECRET' https://ex.com/a?token=QUERY-SECRET\n[*] proxy http://bob:PROXY-SECRET@127.0.0.1:8080",
 		Doctor: &doctor.Report{Missing: 1, Rows: []doctor.Row{
+			{Name: "smbclient", Status: doctor.StatusUnavailable},
 			{Name: "nuclei", Status: "missing", Path: "/home/someone/bin/nuclei", Guidance: "GUIDANCE-PATH", Affects: []string{"vuln"}},
 			{Name: "httpx", Status: "ok", Path: "/usr/bin/httpx"},
 		}},
@@ -52,7 +53,7 @@ func TestExplainInputIsOperatorDataOnly(t *testing.T) {
 	}
 	p := f.prompt(t)
 	for _, secret := range []string{"BODY-SECRET", "FILE-EVIDENCE", "OUTPUT-BODY", "FINDING-URL", "FINDING-SUMMARY",
-		"INFO-LOG", "HDR-SECRET", "QUERY-SECRET", "PROXY-SECRET", "/home/someone", "GUIDANCE-PATH"} {
+		"INFO-LOG", "HDR-SECRET", "QUERY-SECRET", "PROXY-SECRET", "/home/someone", "GUIDANCE-PATH", "smbclient"} {
 		if strings.Contains(p, secret) {
 			t.Errorf("prompt contains %q", secret)
 		}

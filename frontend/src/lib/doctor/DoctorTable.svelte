@@ -5,7 +5,7 @@
   // oninstall(name) installs one tool; absent means no Install buttons. A row's
   // action is 'download' (it opens a page) or 'none' (Windows only).
   let { rows, busy = false, oninstall = undefined } = $props();
-  const LABEL = { ok: 'OK', needs_path: 'Needs PATH', missing: 'Missing', error: 'Error' };
+  const LABEL = { ok: 'OK', needs_path: 'Needs PATH', missing: 'Missing', error: 'Error', unavailable: 'Not on Windows' };
 </script>
 
 <table class="table">
@@ -43,6 +43,7 @@
   .status.needs_path { color: var(--sev-medium); }
   .status.missing { color: var(--sev-high); }
   .status.error { color: var(--st-failed); }
+  .status.unavailable { color: var(--tx-lo); }
   .tag { display: inline-block; margin: 0 var(--s1) var(--s1) 0; padding: 0 var(--s2); border: 1px solid var(--line-2); color: var(--tx-mid); }
   .guide { color: var(--tx-mid); }
 </style>
