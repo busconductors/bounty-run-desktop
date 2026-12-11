@@ -117,17 +117,17 @@ func TestEngineBinResolution(t *testing.T) {
 
 	t.Run("BOUNTY_ENGINE_DIR wins", func(t *testing.T) {
 		d := t.TempDir()
-		writeExe(t, filepath.Join(d, "bounty-run"))
+		writeExe(t, filepath.Join(d, engineName()))
 		exe := filepath.Join(t.TempDir(), "app")
-		writeExe(t, filepath.Join(filepath.Dir(exe), "engine", "bounty-run"))
+		writeExe(t, filepath.Join(filepath.Dir(exe), "engine", engineName()))
 		got, err := resolveEngineBin(env(map[string]string{"BOUNTY_ENGINE_DIR": d}), exe, noPath)
-		if err != nil || got != filepath.Join(d, "bounty-run") {
+		if err != nil || got != filepath.Join(d, engineName()) {
 			t.Fatalf("got %q, %v", got, err)
 		}
 	})
 	t.Run("BOUNTY_ENGINE_DIR missing file has no fallback", func(t *testing.T) {
 		exe := filepath.Join(t.TempDir(), "app")
-		writeExe(t, filepath.Join(filepath.Dir(exe), "engine", "bounty-run"))
+		writeExe(t, filepath.Join(filepath.Dir(exe), "engine", engineName()))
 		lp := func(string) (string, error) { return "/usr/bin/bounty-run", nil }
 		_, err := resolveEngineBin(env(map[string]string{"BOUNTY_ENGINE_DIR": t.TempDir()}), exe, lp)
 		if err == nil {
@@ -137,9 +137,9 @@ func TestEngineBinResolution(t *testing.T) {
 	t.Run("exedir/engine", func(t *testing.T) {
 		root := t.TempDir()
 		exe := filepath.Join(root, "bin", "app")
-		want := filepath.Join(root, "bin", "engine", "bounty-run")
+		want := filepath.Join(root, "bin", "engine", engineName())
 		writeExe(t, want)
-		writeExe(t, filepath.Join(root, "lib", "bounty-run", "engine", "bounty-run"))
+		writeExe(t, filepath.Join(root, "lib", "bounty-run", "engine", engineName()))
 		got, err := resolveEngineBin(env(nil), exe, noPath)
 		if err != nil || got != want {
 			t.Fatalf("got %q, %v; want %q", got, err, want)
@@ -148,7 +148,7 @@ func TestEngineBinResolution(t *testing.T) {
 	t.Run("exedir/../lib/bounty-run/engine", func(t *testing.T) {
 		root := t.TempDir()
 		exe := filepath.Join(root, "bin", "app")
-		want := filepath.Join(root, "lib", "bounty-run", "engine", "bounty-run")
+		want := filepath.Join(root, "lib", "bounty-run", "engine", engineName())
 		writeExe(t, want)
 		got, err := resolveEngineBin(env(nil), exe, noPath)
 		if err != nil || got != want {
@@ -158,7 +158,7 @@ func TestEngineBinResolution(t *testing.T) {
 	t.Run("PATH fallback", func(t *testing.T) {
 		exe := filepath.Join(t.TempDir(), "app")
 		lp := func(name string) (string, error) {
-			if name != "bounty-run" {
+			if name != engineName() {
 				t.Fatalf("looked up %q", name)
 			}
 			return "/opt/x/bounty-run", nil
@@ -178,7 +178,7 @@ func TestEngineBinResolution(t *testing.T) {
 	t.Run("directory is not an engine", func(t *testing.T) {
 		root := t.TempDir()
 		exe := filepath.Join(root, "app")
-		if err := os.MkdirAll(filepath.Join(root, "engine", "bounty-run"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, "engine", engineName()), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		_, err := resolveEngineBin(env(nil), exe, noPath)
@@ -188,11 +188,61 @@ func TestEngineBinResolution(t *testing.T) {
 	})
 	t.Run("EngineBin uses the environment", func(t *testing.T) {
 		d := t.TempDir()
-		writeExe(t, filepath.Join(d, "bounty-run"))
+		writeExe(t, filepath.Join(d, engineName()))
 		t.Setenv("BOUNTY_ENGINE_DIR", d)
 		got, err := EngineBin()
-		if err != nil || got != filepath.Join(d, "bounty-run") {
+		if err != nil || got != filepath.Join(d, engineName()) {
 			t.Fatalf("got %q, %v", got, err)
+		}
+	})
+}
+
+// setGOOS applies another platform's path rules for the rest of the test.
+func setGOOS(t *testing.T, v string) {
+	t.Helper()
+	old := goos
+	goos = v
+	t.Cleanup(func() { goos = old })
+}
+
+// Windows names the engine bounty-run.exe, and Go reports no execute bits there.
+func TestEngineBinOnWindows(t *testing.T) {
+	setGOOS(t, "windows")
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	noPath := func(string) (string, error) { return "", exec.ErrNotFound }
+	write := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("MZ"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("BOUNTY_ENGINE_DIR", func(t *testing.T) {
+		d := t.TempDir()
+		want := filepath.Join(d, "bounty-run.exe")
+		write(t, want)
+		got, err := resolveEngineBin(env(map[string]string{"BOUNTY_ENGINE_DIR": d}), "", noPath)
+		if err != nil || got != want {
+			t.Fatalf("got %q, %v; want %q", got, err, want)
+		}
+	})
+	t.Run("exedir/engine", func(t *testing.T) {
+		root := t.TempDir()
+		want := filepath.Join(root, "engine", "bounty-run.exe")
+		write(t, want)
+		got, err := resolveEngineBin(env(nil), filepath.Join(root, "app.exe"), noPath)
+		if err != nil || got != want {
+			t.Fatalf("got %q, %v; want %q", got, err, want)
+		}
+	})
+	t.Run("PATH fallback", func(t *testing.T) {
+		var looked string
+		lp := func(name string) (string, error) { looked = name; return name, nil }
+		if _, err := resolveEngineBin(env(nil), "", lp); err != nil || looked != "bounty-run.exe" {
+			t.Fatalf("looked up %q, %v", looked, err)
 		}
 	})
 }

@@ -6,10 +6,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 )
 
+// goos selects the platform rules below; tests override it.
+var goos = runtime.GOOS
+
 // engineName is the engine executable's file name in every location searched.
-const engineName = "bounty-run"
+func engineName() string {
+	if goos == "windows" {
+		return "bounty-run.exe"
+	}
+	return "bounty-run"
+}
 
 // ErrEngineNotFound means no engine binary exists in any searched location.
 var ErrEngineNotFound = errors.New("bounty-run engine not found")
@@ -66,7 +75,7 @@ func EngineBin() (string, error) {
 
 func resolveEngineBin(getenv func(string) string, exe string, lookPath func(string) (string, error)) (string, error) {
 	if d := getenv("BOUNTY_ENGINE_DIR"); d != "" {
-		p := filepath.Join(d, engineName)
+		p := filepath.Join(d, engineName())
 		if err := checkEngine(p); err != nil {
 			return "", fmt.Errorf("BOUNTY_ENGINE_DIR: %w", err)
 		}
@@ -75,8 +84,8 @@ func resolveEngineBin(getenv func(string) string, exe string, lookPath func(stri
 	if exe != "" {
 		dir := filepath.Dir(exe)
 		for _, p := range []string{
-			filepath.Join(dir, "engine", engineName),
-			filepath.Join(dir, "..", "lib", "bounty-run", "engine", engineName),
+			filepath.Join(dir, "engine", engineName()),
+			filepath.Join(dir, "..", "lib", "bounty-run", "engine", engineName()),
 		} {
 			p = filepath.Clean(p)
 			err := checkEngine(p)
@@ -88,13 +97,14 @@ func resolveEngineBin(getenv func(string) string, exe string, lookPath func(stri
 			}
 		}
 	}
-	if p, err := lookPath(engineName); err == nil {
+	if p, err := lookPath(engineName()); err == nil {
 		return p, nil
 	}
 	return "", ErrEngineNotFound
 }
 
-// checkEngine reports whether p is an executable regular file.
+// checkEngine reports whether p is an executable regular file. Windows files
+// carry no execute bit, so there any regular file is accepted.
 func checkEngine(p string) error {
 	fi, err := os.Stat(p)
 	if err != nil {
@@ -103,7 +113,7 @@ func checkEngine(p string) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("engine %s is not a regular file", p)
 	}
-	if fi.Mode().Perm()&0o111 == 0 {
+	if goos != "windows" && fi.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("engine %s is not executable", p)
 	}
 	return nil
