@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -284,4 +285,33 @@ func TestOutputsRootOnWindows(t *testing.T) {
 		t.Setenv("LOCALAPPDATA", t.TempDir())
 		check(t, want)
 	})
+}
+
+// The message has to say where the engine goes and how to get it there.
+func TestEngineNotFoundExplainsItself(t *testing.T) {
+	noPath := func(string) (string, error) { return "", exec.ErrNotFound }
+	noEnv := func(string) string { return "" }
+	for _, tc := range []struct {
+		goos string
+		want []string
+	}{
+		{"windows", []string{filepath.Join("engine", "bounty-run.exe"), "_internal", "windows-amd64-installer.exe"}},
+		{"linux", []string{filepath.Join("engine", "bounty-run"), filepath.Join("lib", "bounty-run", "engine", "bounty-run"), ".deb", ".AppImage"}},
+	} {
+		setGOOS(t, tc.goos)
+		root := t.TempDir()
+		_, err := resolveEngineBin(noEnv, filepath.Join(root, "bin", "app"), noPath)
+		if !errors.Is(err, ErrEngineNotFound) {
+			t.Fatalf("%s: err = %v, want ErrEngineNotFound", tc.goos, err)
+		}
+		for _, w := range append(tc.want, filepath.Join(root, "bin"), "https://github.com/busconductors/bounty-run-desktop/releases", "BOUNTY_ENGINE_DIR") {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q lacks %q", tc.goos, err, w)
+			}
+		}
+		// Without the executable's path there is no layout to show.
+		if _, err := resolveEngineBin(noEnv, "", noPath); !errors.Is(err, ErrEngineNotFound) || !strings.Contains(err.Error(), "releases") {
+			t.Errorf("%s: no exe: %v", tc.goos, err)
+		}
+	}
 }

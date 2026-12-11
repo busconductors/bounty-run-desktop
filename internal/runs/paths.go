@@ -118,7 +118,30 @@ func resolveEngineBin(getenv func(string) string, exe string, lookPath func(stri
 	if p, err := lookPath(engineName()); err == nil {
 		return p, nil
 	}
-	return "", ErrEngineNotFound
+	return "", fmt.Errorf("%w. %s", ErrEngineNotFound, engineHelp(exe))
+}
+
+// releasesURL is where the packaged app, engine included, is published.
+const releasesURL = "https://github.com/busconductors/bounty-run-desktop/releases"
+
+// engineHelp says where the engine is expected beside exe ("" if unknown) and
+// how to get it there.
+func engineHelp(exe string) string {
+	pkg, extra := "the .deb or .AppImage", ""
+	if goos == "windows" {
+		pkg, extra = "the windows-amd64-installer.exe", ", with its _internal folder"
+	}
+	help := ""
+	if exe != "" {
+		dir := filepath.Dir(exe)
+		where := filepath.Join(dir, "engine", engineName())
+		if goos != "windows" {
+			where += " or " + filepath.Join(filepath.Dir(dir), "lib", "bounty-run", "engine", engineName())
+		}
+		help = "Expected " + where + extra + ". "
+	}
+	return help + "Install Bounty Runner with " + pkg + " from " + releasesURL +
+		" (the app executable alone has no engine), or set BOUNTY_ENGINE_DIR to a folder that holds " + engineName() + "."
 }
 
 // checkEngine reports whether p is an executable regular file. Windows files
