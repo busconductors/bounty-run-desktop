@@ -3,6 +3,7 @@ package doctor
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,7 +124,7 @@ func TestNeedsPathStatus(t *testing.T) {
 		t.Fatalf("needs_path must count as not ready, missing = %d", rep.Missing)
 	}
 	r := rep.Rows[0]
-	if r.Status != StatusNeedsPath || !strings.Contains(r.Guidance, "/home/u/go/bin") || !strings.Contains(r.Guidance, "PATH") {
+	if r.Status != StatusNeedsPath || !strings.Contains(r.Guidance, filepath.FromSlash("/home/u/go/bin")) || !strings.Contains(r.Guidance, "PATH") {
 		t.Fatalf("row = %+v", r)
 	}
 }
