@@ -50,7 +50,8 @@ type oaiRequest struct {
 
 type oaiResponse struct {
 	Choices []struct {
-		Message struct {
+		FinishReason string `json:"finish_reason"`
+		Message      struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
@@ -115,15 +116,20 @@ func (c *openAIClient) Complete(ctx context.Context, req Request) (json.RawMessa
 	if len(out.Choices) == 0 {
 		return fail(errors.New("response has no choices"))
 	}
-	content := out.Choices[0].Message.Content
-	if !json.Valid([]byte(content)) {
-		return fail(errors.New("model output is not valid JSON"))
-	}
 	usage := Usage{
 		// prompt_tokens includes the cached ones; keep the two disjoint.
 		InputTokens:     max(0, out.Usage.PromptTokens-out.Usage.PromptTokensDetails.CachedTokens),
 		OutputTokens:    out.Usage.CompletionTokens,
 		CacheReadTokens: out.Usage.PromptTokensDetails.CachedTokens,
+	}
+	content := out.Choices[0].Message.Content
+	if !json.Valid([]byte(content)) {
+		err := ErrBadOutput
+		if out.Choices[0].FinishReason == "length" {
+			err = fmt.Errorf("%w: cut off at the output token limit", err)
+		}
+		// The call was billed all the same.
+		return nil, usage, scrubError(err, key)
 	}
 	return json.RawMessage(content), usage, nil
 }

@@ -61,6 +61,9 @@ type Usage struct {
 	CacheWriteTokens int
 }
 
+// ErrBadOutput matches a reply that was received but holds no usable JSON.
+var ErrBadOutput = errors.New("model output is not valid JSON")
+
 // Provider produces schema-conforming JSON from a model.
 type Provider interface {
 	Complete(ctx context.Context, req Request) (json.RawMessage, Usage, error)
@@ -169,8 +172,8 @@ func scrub(s, key string) string {
 	return strings.ReplaceAll(s, key, redacted)
 }
 
-// scrubbedError carries a key-free message. Only context errors are kept
-// as the wrapped cause so errors.Is(err, context.Canceled) keeps working.
+// scrubbedError carries a key-free message. Only context errors and
+// ErrBadOutput are kept as the wrapped cause so errors.Is keeps working.
 type scrubbedError struct {
 	msg   string
 	cause error
@@ -189,6 +192,8 @@ func scrubError(err error, key string) error {
 		cause = context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
 		cause = context.DeadlineExceeded
+	case errors.Is(err, ErrBadOutput):
+		cause = ErrBadOutput
 	}
 	return &scrubbedError{msg: "ai: " + scrub(err.Error(), key), cause: cause}
 }

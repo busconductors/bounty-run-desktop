@@ -374,3 +374,28 @@ func TestTriageBatchFitsItsOutputAllowance(t *testing.T) {
 		t.Fatalf("%d of %d entries, note %q, %v", len(res.Entries), len(many), res.Note, err)
 	}
 }
+
+// A reply that is not JSON loses its own call only: the other calls and the
+// second pass still run.
+func TestTriageInvalidJSONLosesOnlyItsOwnCall(t *testing.T) {
+	var many []findings.Finding
+	for i := range triageChunk * 3 {
+		many = append(many, findings.Finding{Severity: "low", Template: "t", Host: "h", Fingerprint: fmt.Sprintf("%012x", i+1)})
+	}
+	f := newFakeVenice(t, "")
+	good := triageAnswer(nil)
+	f.answer = func(prompt string) string {
+		if len(f.bodies) == 2 {
+			return `{"results":[{"fp":"0000`
+		}
+		return good(prompt)
+	}
+	env := f.env(consentedRun(t, nil))
+	res, err := Triage(context.Background(), env, env, many, nil, 0)
+	if err != nil || len(res.Entries) != triageChunk*2 || !strings.Contains(res.Note, "not valid JSON") {
+		t.Fatalf("%d entries, note %q, %v", len(res.Entries), res.Note, err)
+	}
+	if n := f.calls(); n != 3+triageChunk*2 {
+		t.Errorf("%d calls: want 3 batches and a second look at each assessed finding", n)
+	}
+}

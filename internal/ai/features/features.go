@@ -51,6 +51,9 @@ func (e Env) call(ctx context.Context, req ai.Request, decode func(json.RawMessa
 	if serr := reservation.Settle(usage); err == nil {
 		err = serr
 	}
+	if errors.Is(err, ai.ErrBadOutput) {
+		return nil, fmt.Errorf("%w (%v)", ErrBadAnswer, err)
+	}
 	if err != nil {
 		return nil, err
 	}

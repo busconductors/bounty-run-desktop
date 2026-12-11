@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -137,5 +138,19 @@ func TestProxyEnvIgnored(t *testing.T) {
 	p, _ := New(Config{Provider: "openai", Endpoint: srv.URL, Model: "m"}, "")
 	if _, _, err := p.Complete(context.Background(), testReq()); err != nil {
 		t.Fatalf("proxy env used: %v", err)
+	}
+}
+
+// A reply cut off at max_tokens is reported as such, and what it cost is still
+// accounted for.
+func TestOpenAITruncatedContent(t *testing.T) {
+	srv, _ := fakeServer(t, 200, `{"choices":[{"finish_reason":"length","message":{"content":"{\"verdict\":\"o"}}],"usage":{"prompt_tokens":12,"completion_tokens":100}}`)
+	p, _ := New(Config{Provider: "openai", Endpoint: srv.URL, Model: "m"}, "")
+	_, u, err := p.Complete(context.Background(), testReq())
+	if !errors.Is(err, ErrBadOutput) || !strings.Contains(err.Error(), "token limit") {
+		t.Fatalf("err=%v", err)
+	}
+	if u.InputTokens != 12 || u.OutputTokens != 100 {
+		t.Fatalf("usage=%+v", u)
 	}
 }
