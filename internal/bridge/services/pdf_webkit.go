@@ -221,9 +221,9 @@ import (
 // never hang the UI call indefinitely.
 const pdfRenderTimeoutSeconds = 60
 
-// webkitRenderPDF renders htmlPath to pdfPath via WebKitGTK, on the GTK main
+// platformRenderPDF renders htmlPath to pdfPath via WebKitGTK, on the GTK main
 // thread. theme == "dark" keeps the report's dark print treatment.
-func webkitRenderPDF(htmlPath, pdfPath, theme string) error {
+func platformRenderPDF(htmlPath, pdfPath, theme string) error {
 	return application.InvokeSyncWithError(func() error {
 		cHTML := C.CString(htmlPath)
 		cPDF := C.CString(pdfPath)

@@ -164,13 +164,14 @@ func (r *Reports) OpenExternal(dir, name string) error {
 }
 
 // renderReportPDF renders the HTML file at htmlPath to a PDF at pdfPath using
-// the platform's WebKit print path (webkitRenderPDF). theme is "light" or
+// the platform's webview print path (platformRenderPDF). theme is "light" or
 // "dark". It is a package variable so tests can swap in a stub and never drive
-// real WebKit.
-var renderReportPDF = webkitRenderPDF
+// a real webview.
+var renderReportPDF = platformRenderPDF
 
-// pdfExportMu serializes exports: each render drives a nested GTK main loop on
-// the main thread, so two concurrent ExportPDF calls would stack nested loops.
+// pdfExportMu serializes exports: on Linux each render drives a nested GTK main
+// loop on the main thread, so two concurrent ExportPDF calls would stack nested
+// loops; on Windows they would share one report.pdf and WebView2 data folder.
 // The lock makes the second wait for the first.
 var pdfExportMu sync.Mutex
 
