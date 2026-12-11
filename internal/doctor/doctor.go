@@ -6,6 +6,7 @@ package doctor
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -55,6 +56,8 @@ type Service struct {
 	src Source
 	// goos picks the install methods; the rest are the host calls Windows uses.
 	goos     string
+	dirs     ToolDirs // nil: installs record no folders
+	getenv   func(string) string
 	lookPath func(string) (string, error)
 	winget   func(id string) error
 	open     func(url string) error
@@ -62,7 +65,7 @@ type Service struct {
 
 // New returns a Service reading from src.
 func New(src Source) *Service {
-	return &Service{src: src, goos: runtime.GOOS, lookPath: exec.LookPath, winget: runWinget, open: openURL}
+	return &Service{src: src, goos: runtime.GOOS, lookPath: exec.LookPath, winget: runWinget, open: openURL, getenv: os.Getenv}
 }
 
 // Report returns the (cached) tool report.

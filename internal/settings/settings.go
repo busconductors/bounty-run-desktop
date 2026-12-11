@@ -417,6 +417,24 @@ func (st *Store) Save(s Settings) (Settings, error) {
 	return clone(v), nil
 }
 
+// AddToolDir appends dir to the tool directories and persists them. A directory
+// already listed is left as is.
+func (st *Store) AddToolDir(dir string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	n := clone(st.cur)
+	f := map[string]string{}
+	n.Paths.ToolDirs = toolDirs(f, append(n.Paths.ToolDirs, dir))
+	if len(f) > 0 {
+		return &ValidationError{Fields: f}
+	}
+	if err := st.write(n); err != nil {
+		return err
+	}
+	st.cur = n
+	return nil
+}
+
 // Reset writes the defaults and returns them.
 func (st *Store) Reset() (Settings, error) {
 	st.mu.Lock()

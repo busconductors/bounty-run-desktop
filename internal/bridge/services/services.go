@@ -460,6 +460,7 @@ func marshalError(err error) []byte {
 func Bind(svc *runs.Service, cat *catalog.Catalog, store *settings.Store, window WindowTheme) []application.Service {
 	opts := application.ServiceOptions{MarshalError: marshalError}
 	tools := doctor.New(cat)
+	tools.UseToolDirs(store)
 	track := tracker.New(cat.Engine)
 	return []application.Service{
 		application.NewServiceWithOptions(&Launch{cat: cat, runs: svc, store: store}, opts),

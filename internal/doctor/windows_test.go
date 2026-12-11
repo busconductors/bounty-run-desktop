@@ -44,6 +44,7 @@ func onWindows(pipx bool) *windowsHost {
 	}})
 	h.Service = New(cat)
 	h.goos = "windows"
+	h.getenv = func(string) string { return "" }
 	h.lookPath = func(name string) (string, error) {
 		if name == "pipx" && pipx {
 			return `C:\pipx.exe`, nil

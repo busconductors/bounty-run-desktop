@@ -80,7 +80,7 @@ func (s *Service) windowsRow(r *Row) {
 	case m.pipx:
 		r.Guidance = "pipx install " + r.Name
 	case m.winget != "":
-		r.Guidance = "winget install --exact --id " + m.winget + " (Install accepts the package and source agreements) — if it still shows as missing, add its folder to PATH and restart Bounty Runner"
+		r.Guidance = "winget install --exact --id " + m.winget + " (Install accepts the package and source agreements) — if it still shows as missing, add its folder in Settings → Tools"
 	case m.url == pipxURL:
 		r.Action = ActionDownload
 		r.Guidance = "Install pipx (" + m.url + "), then: pipx install " + r.Name
@@ -98,9 +98,9 @@ func (s *Service) installWindows(name string) (Report, error) {
 	var err error
 	switch m := s.method(name); {
 	case m.goPkg, m.pipx:
-		return s.setup(name)
+		err = s.finishInstall(name, m, s.src.Setup([]string{"--yes", name}))
 	case m.winget != "":
-		err = s.winget(m.winget)
+		err = s.finishInstall(name, m, s.winget(m.winget))
 	case m.url != "":
 		err = s.open(m.url)
 	default:
@@ -116,7 +116,7 @@ func (s *Service) installAllCoreWindows() (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	var engine, winget []string
+	var engine, winget []string // tool names
 	for _, r := range rep.Rows {
 		if r.Optional || (r.Status != StatusMissing && r.Status != StatusError) {
 			continue
@@ -125,15 +125,23 @@ func (s *Service) installAllCoreWindows() (Report, error) {
 		case m.goPkg, m.pipx:
 			engine = append(engine, r.Name)
 		case m.winget != "":
-			winget = append(winget, m.winget)
+			winget = append(winget, r.Name)
 		}
 	}
 	var errs []error
 	if len(engine) > 0 {
-		errs = append(errs, s.src.Setup(slices.Concat([]string{"--yes"}, engine)))
+		setupErr := s.src.Setup(slices.Concat([]string{"--yes"}, engine))
+		var failed error // nil once every tool turns out to be installed
+		for _, name := range engine {
+			if err := s.finishInstall(name, s.method(name), setupErr); err != nil {
+				failed = err
+			}
+		}
+		errs = append(errs, failed)
 	}
-	for _, id := range winget {
-		errs = append(errs, s.winget(id))
+	for _, name := range winget {
+		m := s.method(name)
+		errs = append(errs, s.finishInstall(name, m, s.winget(m.winget)))
 	}
 	return s.recheckAfter(errors.Join(errs...))
 }
