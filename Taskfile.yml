@@ -5,15 +5,17 @@ vars:
   # Dev override: if BOUNTY_ENGINE_DIR is set in the environment, use it as-is
   # (e.g. point it at a local `make engine` build); otherwise default to the
   # directory engine:build freezes the vendored engine into.
-  ENGINE_DIR:
-    sh: echo "${BOUNTY_ENGINE_DIR:-$PWD/.engine/bounty-run}"
+  ENGINE_DIR: '{{.BOUNTY_ENGINE_DIR | default (printf "%s/.engine/bounty-run" .ROOT_DIR)}}'
   # The desktop's own version: VERSION is the single source of truth (deb,
   # AppImage/.desktop, and the Go version.Value via ldflags).
-  VERSION:
-    sh: tr -d '[:space:]' < VERSION
+  # Read with a shell builtin so no external tool is needed on any platform.
+  VERSION_FILE:
+    sh: echo "$(<VERSION)"
+  VERSION: '{{.VERSION_FILE | trim}}'
 
 tasks:
   engine:sync:
+    platforms: [linux]
     desc: "Pull a new upstream engine/core release into third_party/bounty-run (usage: task engine:sync TAG=vX.Y.Z)"
     preconditions:
       - sh: test -n "{{.TAG}}"
@@ -22,6 +24,7 @@ tasks:
       - git subtree pull --prefix third_party/bounty-run https://github.com/busconductors/bounty-run.git {{.TAG}} --squash
 
   engine:deps:
+    platforms: [linux]
     summary: Create the build venv (.task/venv) with the engine requirements + PyInstaller
     cmds:
       - cmd: |
@@ -34,6 +37,7 @@ tasks:
           .task/venv/bin/pip install -r third_party/bounty-run/requirements.txt pyinstaller==6.22.3
 
   engine:build:
+    platforms: [linux]
     summary: Freeze the vendored engine into .engine/bounty-run (skipped when BOUNTY_ENGINE_DIR is set)
     deps: [engine:deps]
     cmds:
@@ -66,6 +70,7 @@ tasks:
       - npm run build
 
   build:
+    platforms: [linux]
     summary: Builds the production binary into bin/
     deps: [frontend:build]
     cmds:
@@ -78,6 +83,7 @@ tasks:
   # at <prefix>/lib/bounty-run/engine beside <prefix>/bin/bounty-runner, where
   # runs.EngineBin looks.
   package:
+    platforms: [linux]
     summary: Builds bin/*.AppImage and bin/*.deb against the locally built engine
     deps: [engine:build]
     env:
@@ -94,6 +100,7 @@ tasks:
       - task: package:deb
 
   package:appimage:
+    platforms: [linux]
     summary: Builds bin/bounty-runner-<arch>.AppImage from bin/{{.APP_NAME}} and the engine sidecar
     deps: [engine:build]
     env:
@@ -108,14 +115,14 @@ tasks:
         build/linux/appimage/work bin
 
   package:deb:
+    platforms: [linux]
     summary: Builds bin/{{.APP_NAME}}.deb from bin/{{.APP_NAME}} and the engine sidecar
     deps: [engine:build]
     preconditions: *engine-preconditions
     env:
       BOUNTY_ENGINE_DIR: '{{.ENGINE_DIR}}'
       GOARCH: '{{ARCH}}'
-      BOUNTY_VERSION:
-        sh: tr -d '[:space:]' < VERSION
+      BOUNTY_VERSION: '{{.VERSION}}'
     cmds:
       - rm -f bin/*.deb
       # Stamp the .desktop with the version into a throwaway copy under bin/.
