@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -272,8 +271,7 @@ func runDirWithProc(t *testing.T, root string) (string, *exec.Cmd) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sleep", "60")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd := sleeper(t)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

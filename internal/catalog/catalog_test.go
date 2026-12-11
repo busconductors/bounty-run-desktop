@@ -47,6 +47,9 @@ const versionJSON = `{"schema":1,"engine_version":"1.2.0","events_schema":1}`
 // dir and emits run_start like runner/events.py. It never touches a network.
 func fakeEngine(t *testing.T, stages string) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake engine is a shebang script that reads /proc")
+	}
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not available for the fake engine")
