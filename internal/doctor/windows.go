@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ import (
 const (
 	// ActionDownload: Install opens the tool's download page.
 	ActionDownload = "download"
+	// ActionInstallGo: Install installs Go, which the tool needs first.
+	ActionInstallGo = "install_go"
 	// ActionNone: there is nothing to offer on this system.
 	ActionNone = "none"
 )
@@ -32,6 +35,18 @@ type windowsMethod struct {
 	pipx   bool   // the engine's setup runs `pipx install`, when pipx is there
 	winget string // winget package id
 	url    string // download page
+}
+
+// goMethod installs the Go toolchain.
+var goMethod = windowsMethod{winget: "GoLang.Go"}
+
+// goReleases are the Go tools' prebuilt binaries; headi publishes none.
+var goReleases = map[string]string{
+	"subfinder": "https://github.com/projectdiscovery/subfinder/releases",
+	"dnsx":      "https://github.com/projectdiscovery/dnsx/releases",
+	"nuclei":    "https://github.com/projectdiscovery/nuclei/releases",
+	"katana":    "https://github.com/projectdiscovery/katana/releases",
+	"ffuf":      "https://github.com/ffuf/ffuf/releases",
 }
 
 const pipxURL = "https://pipx.pypa.io/stable/installation/"
@@ -81,7 +96,15 @@ func (s *Service) method(name string) windowsMethod {
 func (s *Service) windowsRow(r *Row) {
 	switch m := s.method(r.Name); {
 	case m.goPkg:
-		r.Guidance += " (needs Go: winget install --exact --id GoLang.Go)"
+		if _, ok := s.findGo(); ok {
+			return // the engine's `go install` hint stands
+		}
+		r.Action = ActionInstallGo
+		r.Guidance = "Needs Go, which is not installed. Install Go uses winget (" + goMethod.winget +
+			") and accepts its agreements; Install all core does this too"
+		if url := goReleases[r.Name]; url != "" {
+			r.Guidance += ". Or download a prebuilt binary from " + url + " and add its folder in Settings → Tools"
+		}
 	case m.pipx:
 		r.Guidance = "pipx install " + r.Name
 	case m.winget != "":
@@ -102,7 +125,15 @@ func (s *Service) windowsRow(r *Row) {
 func (s *Service) installWindows(name string) (Report, error) {
 	var err error
 	switch m := s.method(name); {
-	case m.goPkg, m.pipx:
+	case m.goPkg:
+		// Without Go this installs only Go; the rows then offer the tools.
+		dir, ok := s.findGo()
+		if !ok {
+			err = s.installGo()
+		} else if err = s.useGo(dir); err == nil {
+			err = s.finishInstall(name, m, s.src.Setup([]string{"--yes", name}))
+		}
+	case m.pipx:
 		err = s.finishInstall(name, m, s.src.Setup([]string{"--yes", name}))
 	case m.winget != "":
 		err = s.finishInstall(name, m, s.winget(m.winget))
@@ -134,6 +165,19 @@ func (s *Service) installAllCoreWindows() (Report, error) {
 		}
 	}
 	var errs []error
+	if slices.ContainsFunc(engine, s.isGoTool) {
+		dir, ok := s.findGo()
+		var goErr error
+		if ok {
+			goErr = s.useGo(dir)
+		} else {
+			goErr = s.installGo()
+		}
+		if goErr != nil {
+			errs = append(errs, goErr)
+			engine = slices.DeleteFunc(engine, s.isGoTool) // they would all fail
+		}
+	}
 	if len(engine) > 0 {
 		setupErr := s.src.Setup(slices.Concat([]string{"--yes"}, engine))
 		var failed error // nil once every tool turns out to be installed
@@ -149,6 +193,43 @@ func (s *Service) installAllCoreWindows() (Report, error) {
 		errs = append(errs, s.finishInstall(name, m, s.winget(m.winget)))
 	}
 	return s.recheckAfter(errors.Join(errs...))
+}
+
+func (s *Service) isGoTool(name string) bool { return s.method(name).goPkg }
+
+// findGo reports whether Go is installed. dir is its folder when the app
+// cannot yet find it by name: installed since the app started, say.
+func (s *Service) findGo() (dir string, ok bool) {
+	if _, err := s.lookPath("go"); err == nil {
+		return "", true
+	}
+	if s.dirs == nil {
+		return "", false
+	}
+	if slices.ContainsFunc(s.dirs.ToolDirs(), func(d string) bool { return isFile(filepath.Join(d, "go.exe")) }) {
+		return "", true
+	}
+	dir = findExe("go.exe", s.installPatterns(goMethod))
+	return dir, dir != ""
+}
+
+// useGo puts the folder findGo returned on the tool path, for the engine.
+func (s *Service) useGo(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	return s.addToolDir(dir)
+}
+
+// installGo installs Go and checks that it can then be found.
+func (s *Service) installGo() error {
+	if err := s.finishInstall("go", goMethod, s.winget(goMethod.winget)); err != nil {
+		return err
+	}
+	if _, ok := s.findGo(); !ok {
+		return errors.New("Go was installed but could not be found: restart Bounty Runner")
+	}
+	return nil
 }
 
 // wingetTimeout bounds one install, as the engine's own setup does.

@@ -3,7 +3,8 @@
   import { sanitizeText } from '../monitor/text.js';
   import Button from '../ui/Button.svelte';
   // oninstall(name) installs one tool; absent means no Install buttons. A row's
-  // action is 'download' (it opens a page) or 'none' (Windows only).
+  // action is 'download' (it opens a page), 'install_go' (Go comes first) or
+  // 'none' (Windows only).
   let { rows, busy = false, oninstall = undefined } = $props();
   const LABEL = { ok: 'OK', needs_path: 'Needs PATH', missing: 'Missing', error: 'Error', unavailable: 'Not on Windows' };
 </script>
@@ -23,7 +24,7 @@
         <td class="guide">{row.status === 'ok' ? '' : sanitizeText(row.guidance)}</td>
         <td class="act">
           {#if oninstall && row.action !== 'none' && (row.status === 'missing' || row.status === 'error')}
-            <Button disabled={busy} onclick={() => oninstall(row.name)}>{row.action === 'download' ? 'Download' : 'Install'}</Button>
+            <Button disabled={busy} onclick={() => oninstall(row.name)}>{row.action === 'download' ? 'Download' : row.action === 'install_go' ? 'Install Go' : 'Install'}</Button>
           {/if}
         </td>
       </tr>

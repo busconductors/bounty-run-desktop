@@ -145,3 +145,20 @@ describe('Doctor on Windows', () => {
     expect(screen.queryByRole('note')).toBeNull();
   });
 });
+
+describe('Doctor without Go', () => {
+  test('a Go tool offers to install Go, and Install all core covers it', async () => {
+    const rows = [{ name: 'subfinder', status: 'missing', version: '', path: '', optional: false, affects: ['subs'], action: 'install_go', guidance: 'Needs Go' }];
+    const api = {
+      report: vi.fn(async () => ({ rows, missing: 1 })),
+      recheck: vi.fn(),
+      install: vi.fn(async () => ({ rows, missing: 1 })),
+      installAllCore: vi.fn(async () => ({ rows, missing: 1 })),
+    };
+    render(DoctorScreen, { api });
+    const row = await waitFor(() => document.querySelector('[data-tool="subfinder"]') ?? expect.fail('no row'));
+    expect(screen.getByRole('button', { name: /install all core/i })).toBeTruthy();
+    await fireEvent.click(within(row).getByRole('button', { name: 'Install Go' }));
+    await waitFor(() => expect(api.install).toHaveBeenCalledWith('subfinder'));
+  });
+});

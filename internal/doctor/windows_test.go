@@ -27,6 +27,7 @@ type windowsHost struct {
 	setups  [][]string
 	wingets []string
 	opened  []string
+	noGo    bool
 }
 
 // onWindows is a Service that believes it runs on Windows, with pipx on PATH or not.
@@ -48,6 +49,9 @@ func onWindows(pipx bool) *windowsHost {
 	h.lookPath = func(name string) (string, error) {
 		if name == "pipx" && pipx {
 			return `C:\pipx.exe`, nil
+		}
+		if name == "go" && !h.noGo {
+			return `C:\go.exe`, nil
 		}
 		return "", errors.New("not found")
 	}

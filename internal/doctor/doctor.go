@@ -36,7 +36,7 @@ type Row struct {
 	Optional bool     `json:"optional"`
 	Guidance string   `json:"guidance"`
 	Affects  []string `json:"affects"`
-	// Action is "", ActionDownload or ActionNone.
+	// Action is "", ActionDownload, ActionInstallGo or ActionNone.
 	Action string `json:"action,omitempty"`
 }
 

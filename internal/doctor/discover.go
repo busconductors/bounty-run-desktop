@@ -23,6 +23,7 @@ func (s *Service) UseToolDirs(d ToolDirs) { s.dirs = d }
 // wingetFixedDirs are the folders, under Program Files, of the packages that
 // install there. Portable packages are found under winget's own folders.
 var wingetFixedDirs = map[string][]string{
+	"GoLang.Go":                  {"Go", "bin"},
 	"ISC.Bind":                   {"ISC BIND 9", "bin"},
 	"ShiningLight.OpenSSL.Light": {"OpenSSL-Win64", "bin"},
 }
@@ -77,12 +78,17 @@ func findExe(exe string, patterns []string) string {
 	for _, p := range patterns {
 		matches, _ := filepath.Glob(p) // the only error is a bad pattern
 		for _, dir := range matches {
-			if fi, err := os.Stat(filepath.Join(dir, exe)); err == nil && fi.Mode().IsRegular() {
+			if isFile(filepath.Join(dir, exe)) {
 				return dir
 			}
 		}
 	}
 	return ""
+}
+
+func isFile(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // finishInstall records where name landed and returns the install's error. A

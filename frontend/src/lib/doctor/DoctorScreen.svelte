@@ -44,8 +44,8 @@
   }
 
   const hasCoreGap = $derived(
-    // Rows with an action are not part of a bulk install.
-    (report?.rows ?? []).some((r) => !r.optional && !r.action && (r.status === 'missing' || r.status === 'error')),
+    // A bulk install covers plain rows, and installs Go for those that need it.
+    (report?.rows ?? []).some((r) => !r.optional && (!r.action || r.action === 'install_go') && (r.status === 'missing' || r.status === 'error')),
   );
 
   // Only Windows reports these.
