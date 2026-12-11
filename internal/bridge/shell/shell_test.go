@@ -91,3 +91,12 @@ func TestEmitSystemThemeForwardsPayload(t *testing.T) {
 		t.Errorf("json = %s", b)
 	}
 }
+
+// The window class is how Windows tools identify the app's window; without a
+// name every Wails app shares the framework's default.
+func TestWindowsWindowClass(t *testing.T) {
+	opts := appOptions(fstest.MapFS{"index.html": {Data: []byte("x")}}, t.TempDir())
+	if opts.Windows.WndClass != programName {
+		t.Fatalf("window class = %q, want %q", opts.Windows.WndClass, programName)
+	}
+}

@@ -150,6 +150,7 @@ func appOptions(assets fs.FS, runsRoot string) application.Options {
 		Name:     appName,
 		Assets:   application.AssetOptions{Handler: handler},
 		Linux:    application.LinuxOptions{ProgramName: programName},
+		Windows:  application.WindowsOptions{WndClass: programName},
 		LogLevel: slog.LevelInfo,
 	}
 }
