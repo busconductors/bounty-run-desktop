@@ -74,5 +74,6 @@
   .screen { padding: var(--s4); }
   .bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s4); color: var(--tx-mid); }
   .actions { display: inline-flex; gap: var(--s3); }
-  .error { color: var(--st-failed); }
+  /* Install errors carry the installer's output, one line each. */
+  .error { color: var(--st-failed); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

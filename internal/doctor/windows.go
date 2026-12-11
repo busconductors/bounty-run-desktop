@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/busconductors/bounty-run-desktop/internal/catalog"
+	"github.com/busconductors/bounty-run/core/textsafe"
 )
 
 // Row actions. The empty action is an install the app can run.
@@ -78,7 +80,7 @@ func (s *Service) windowsRow(r *Row) {
 	case m.pipx:
 		r.Guidance = "pipx install " + r.Name
 	case m.winget != "":
-		r.Guidance = "winget install --exact --id " + m.winget + " — if it still shows as missing, add its folder to PATH and restart Bounty Runner"
+		r.Guidance = "winget install --exact --id " + m.winget + " (Install accepts the package and source agreements) — if it still shows as missing, add its folder to PATH and restart Bounty Runner"
 	case m.url == pipxURL:
 		r.Action = ActionDownload
 		r.Guidance = "Install pipx (" + m.url + "), then: pipx install " + r.Name
@@ -139,10 +141,12 @@ func (s *Service) installAllCoreWindows() (Report, error) {
 // wingetTimeout bounds one install, as the engine's own setup does.
 const wingetTimeout = 15 * time.Minute
 
-// wingetArgs installs exactly id from the community repository. No agreement is
-// accepted for the user.
+// wingetArgs installs exactly id from the community repository. The source and
+// package agreements are accepted: with --disable-interactivity winget cannot
+// ask, and fails instead. The row guidance tells the user.
 func wingetArgs(id string) []string {
-	return []string{"install", "--exact", "--id", id, "--source", "winget", "--disable-interactivity"}
+	return []string{"install", "--exact", "--id", id, "--source", "winget",
+		"--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"}
 }
 
 func runWinget(id string) error {
@@ -157,8 +161,25 @@ func runWinget(id string) error {
 	if errors.Is(err, exec.ErrNotFound) {
 		return errors.New("winget is not available: install App Installer from the Microsoft Store")
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	return fmt.Errorf("winget install %s: %w: %s", id, err, strings.TrimSpace(lines[len(lines)-1]))
+	return fmt.Errorf("winget install %s: %w:\n%s", id, err, wingetFailure(string(out)))
+}
+
+// wingetTailLines is how much of a failed install's output is shown.
+const wingetTailLines = 12
+
+// wingetProgress matches the lines winget only draws to show progress.
+var wingetProgress = regexp.MustCompile(`^[-\\|/]$|[█▒]|^\d+%$`)
+
+// wingetFailure is the end of winget's output, without its spinners, progress
+// bars and escape sequences.
+func wingetFailure(out string) string {
+	var lines []string
+	for _, l := range strings.FieldsFunc(out, func(r rune) bool { return r == '\r' || r == '\n' }) {
+		if l = strings.TrimSpace(textsafe.OneLine(l)); l != "" && !wingetProgress.MatchString(l) {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-wingetTailLines):], "\n")
 }
 
 // openURL opens one of the fixed download pages in the default browser.

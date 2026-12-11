@@ -168,10 +168,41 @@ func TestWindowsDownloadLinksAreHTTPS(t *testing.T) {
 	}
 }
 
-// The app must not accept licence agreements on the user's behalf.
+// --disable-interactivity cannot prompt, so an unaccepted agreement fails the
+// install: the agreements are accepted up front.
 func TestWingetArgs(t *testing.T) {
-	want := []string{"install", "--exact", "--id", "cURL.cURL", "--source", "winget", "--disable-interactivity"}
+	want := []string{"install", "--exact", "--id", "cURL.cURL", "--source", "winget",
+		"--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"}
 	if got := wingetArgs("cURL.cURL"); !slices.Equal(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
+	}
+}
+
+// A user clicking Install is told that it accepts agreements.
+func TestWindowsWingetGuidanceDisclosesAgreements(t *testing.T) {
+	if g := rowsByName(t, onWindows(false).Service)["curl"].Guidance; !strings.Contains(g, "accepts") || !strings.Contains(g, "agreements") {
+		t.Errorf("curl guidance = %q", g)
+	}
+}
+
+func TestWingetFailureKeepsTheReason(t *testing.T) {
+	// winget redraws spinners and progress bars with carriage returns.
+	out := "\r   - \r   \\ \r\r\nFound ISC Bind [ISC.Bind] Version 9.17\r\nDownloading https://example.test/bind.zip\r\n" +
+		"  \u2588\u2588\u2588\u2592\u2592  1.00 MB / 2.00 MB\r  \u2588\u2588\u2588\u2588\u2588  2.00 MB / 2.00 MB\r\n" +
+		"Installer failed with exit code: 1603\r\n\x1b[31mInstaller log is available at: C:\\log.txt\x1b[0m\r\n"
+	got := wingetFailure(out)
+	for _, want := range []string{"Found ISC Bind", "exit code: 1603", `Installer log is available at: C:\log.txt`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("failure = %q, missing %q", got, want)
+		}
+	}
+	for _, noise := range []string{"\r", "\x1b", "\u2588", " MB / ", "\n-\n"} {
+		if strings.Contains(got, noise) {
+			t.Errorf("failure = %q, has noise %q", got, noise)
+		}
+	}
+	long := wingetFailure(strings.Repeat("line\n", 100) + "the end")
+	if n := strings.Count(long, "\n") + 1; n > wingetTailLines || !strings.HasSuffix(long, "the end") {
+		t.Errorf("tail has %d lines: %q", n, long)
 	}
 }
