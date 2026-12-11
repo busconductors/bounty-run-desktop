@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -18,6 +19,9 @@ func perm(t *testing.T, p string) os.FileMode {
 }
 
 func TestOutputsRootIs0700(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks Unix permission bits and XDG paths")
+	}
 	t.Run("BOUNTY_OUTPUTS created 0700", func(t *testing.T) {
 		want := filepath.Join(t.TempDir(), "a", "outputs")
 		t.Setenv("BOUNTY_OUTPUTS", want)
@@ -244,5 +248,40 @@ func TestEngineBinOnWindows(t *testing.T) {
 		if _, err := resolveEngineBin(env(nil), "", lp); err != nil || looked != "bounty-run.exe" {
 			t.Fatalf("looked up %q, %v", looked, err)
 		}
+	})
+}
+
+// Windows keeps per-user application data under %LOCALAPPDATA%.
+func TestOutputsRootOnWindows(t *testing.T) {
+	setGOOS(t, "windows")
+	check := func(t *testing.T, want string) {
+		t.Helper()
+		got, err := OutputsRoot()
+		if err != nil || got != want {
+			t.Fatalf("got %q, %v; want %q", got, err, want)
+		}
+	}
+
+	t.Run("LOCALAPPDATA, not XDG_DATA_HOME", func(t *testing.T) {
+		local := t.TempDir()
+		t.Setenv("BOUNTY_OUTPUTS", "")
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		t.Setenv("LOCALAPPDATA", local)
+		check(t, filepath.Join(local, "bounty-run", "outputs"))
+	})
+	t.Run("LOCALAPPDATA unset", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("BOUNTY_OUTPUTS", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("LOCALAPPDATA", "")
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		check(t, filepath.Join(home, "AppData", "Local", "bounty-run", "outputs"))
+	})
+	t.Run("BOUNTY_OUTPUTS wins", func(t *testing.T) {
+		want := filepath.Join(t.TempDir(), "mine")
+		t.Setenv("BOUNTY_OUTPUTS", want)
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+		check(t, want)
 	})
 }

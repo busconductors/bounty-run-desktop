@@ -24,19 +24,20 @@ func engineName() string {
 var ErrEngineNotFound = errors.New("bounty-run engine not found")
 
 // OutputsRoot returns the directory runs are written under, creating it with
-// mode 0700: $BOUNTY_OUTPUTS, else $XDG_DATA_HOME/bounty-run/outputs (with
-// the XDG default ~/.local/share). An existing root with looser permissions is
-// tightened to 0700, since runs hold findings and evidence.
+// mode 0700: $BOUNTY_OUTPUTS, else bounty-run/outputs under the platform's
+// data directory ($XDG_DATA_HOME, by default ~/.local/share; on Windows
+// %LOCALAPPDATA%). An existing root with looser permissions is tightened to
+// 0700, since runs hold findings and evidence.
+//
+// Windows ignores the mode: access there comes from the folder's inherited
+// ACL. The default is private to the user; a custom $BOUNTY_OUTPUTS is only
+// as private as the folder it is in.
 func OutputsRoot() (string, error) {
 	root := os.Getenv("BOUNTY_OUTPUTS")
 	if root == "" {
-		data := os.Getenv("XDG_DATA_HOME")
-		if !filepath.IsAbs(data) { // the XDG spec says relative values are invalid
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return "", fmt.Errorf("outputs root: %w", err)
-			}
-			data = filepath.Join(home, ".local", "share")
+		data, err := dataDir()
+		if err != nil {
+			return "", fmt.Errorf("outputs root: %w", err)
 		}
 		root = filepath.Join(data, "bounty-run", "outputs")
 	}
@@ -60,6 +61,23 @@ func OutputsRoot() (string, error) {
 		}
 	}
 	return root, nil
+}
+
+// dataDir is the current user's data directory.
+func dataDir() (string, error) {
+	env, fallback := "XDG_DATA_HOME", []string{".local", "share"}
+	if goos == "windows" {
+		env, fallback = "LOCALAPPDATA", []string{"AppData", "Local"}
+	}
+	// A relative value is ignored, as the XDG spec requires.
+	if d := os.Getenv(env); filepath.IsAbs(d) {
+		return d, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(append([]string{home}, fallback...)...), nil
 }
 
 // EngineBin locates the engine: $BOUNTY_ENGINE_DIR/bounty-run when that
