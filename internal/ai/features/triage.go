@@ -21,8 +21,10 @@ const (
 	defaultTopN = 15
 	// triageChunk is how many findings share a first-pass call when only
 	// metadata is sent. With evidence each goes alone, so that what one target
-	// response says cannot colour the rating of another finding.
-	triageChunk  = 20
+	// response says cannot colour the rating of another finding. An assessment
+	// runs to about 500 tokens: more per call would be cut off at chunkTokens,
+	// leaving invalid JSON.
+	triageChunk  = 5
 	chunkTokens  = 4096
 	singleTokens = 2048
 	maxHistory   = 10

@@ -261,7 +261,7 @@ func TestTriageBadAnswersAndConsent(t *testing.T) {
 
 func TestTriageChunksFindingsWithoutBodies(t *testing.T) {
 	var many []findings.Finding
-	for i := range triageChunk*2 + 1 {
+	for i := range triageChunk*4 + 1 {
 		many = append(many, findings.Finding{Severity: "low", Template: "t", Host: "h", Fingerprint: fmt.Sprintf("%012x", i+1)})
 	}
 	f := newFakeVenice(t, "")
@@ -274,7 +274,7 @@ func TestTriageChunksFindingsWithoutBodies(t *testing.T) {
 	if err != nil || len(res.Entries) != len(many) {
 		t.Fatal(len(res.Entries), err)
 	}
-	if fast, second := requests(f, "fast-model"), requests(f, "prose-model"); len(fast) != 3 || len(second) != defaultTopN {
+	if fast, second := requests(f, "fast-model"), requests(f, "prose-model"); len(fast) != 5 || len(second) != defaultTopN {
 		t.Fatalf("%d fast, %d prose", len(fast), len(second))
 	}
 }
@@ -341,5 +341,36 @@ func TestTriageRerunMakesNoNewCalls(t *testing.T) {
 	n := f.calls()
 	if _, err := runTriage(f, env, 1); err != nil || f.calls() != n {
 		t.Fatalf("%d calls, then %d: %v", n, f.calls(), err)
+	}
+}
+
+// A reply is cut off at max_tokens, which leaves invalid JSON. A full batch of
+// assessments of the size models really write must fit in its allowance.
+func TestTriageBatchFitsItsOutputAllowance(t *testing.T) {
+	const charsPerToken = 4
+	f := newFakeVenice(t, "")
+	full := triageAnswer(map[string]any{"rationale": strings.Repeat("why ", 350)}) // ~1600 bytes a result
+	f.answer = func(prompt string) string {
+		var req struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		_ = json.Unmarshal([]byte(f.bodies[len(f.bodies)-1]), &req)
+		reply := full(prompt)
+		return reply[:min(len(reply), req.MaxTokens*charsPerToken)]
+	}
+	// A critical cluster is asked first and succeeds; the batch follows.
+	many := []findings.Finding{
+		{Severity: "critical", Template: "rce", Host: "h", Fingerprint: fpA},
+		{Severity: "critical", Template: "rce", Host: "i", Fingerprint: fpB},
+	}
+	for i := range 20 {
+		many = append(many, findings.Finding{Severity: "low", Template: "t", Host: "h", Fingerprint: fmt.Sprintf("%012x", i+1)})
+	}
+	env := f.env(consentedRun(t, map[string]string{
+		"clusters.json": `{"v":1,"clusters":[{"title":"RCE","fps":["` + fpA + `","` + fpB + `"],"hosts":["h","i"]}]}`,
+	}))
+	res, err := Triage(context.Background(), env, env, many, nil, 0)
+	if err != nil || res.Note != "" || len(res.Entries) != len(many) {
+		t.Fatalf("%d of %d entries, note %q, %v", len(res.Entries), len(many), res.Note, err)
 	}
 }
