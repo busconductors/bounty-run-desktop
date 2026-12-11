@@ -6,7 +6,9 @@ package doctor
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -31,6 +33,8 @@ type Row struct {
 	Optional bool     `json:"optional"`
 	Guidance string   `json:"guidance"`
 	Affects  []string `json:"affects"`
+	// Action is "", ActionDownload or ActionNone.
+	Action string `json:"action,omitempty"`
 }
 
 // Report is the Doctor screen's data. Missing counts the not-ready rows (missing or needs_path).
@@ -47,40 +51,62 @@ type Source interface {
 }
 
 // Service serves the Doctor screen.
-type Service struct{ src Source }
+type Service struct {
+	src Source
+	// goos picks the install methods; the rest are the host calls Windows uses.
+	goos     string
+	lookPath func(string) (string, error)
+	winget   func(id string) error
+	open     func(url string) error
+}
 
 // New returns a Service reading from src.
-func New(src Source) *Service { return &Service{src: src} }
+func New(src Source) *Service {
+	return &Service{src: src, goos: runtime.GOOS, lookPath: exec.LookPath, winget: runWinget, open: openURL}
+}
 
 // Report returns the (cached) tool report.
-func (s *Service) Report() (Report, error) { return shape(s.src.Doctor()) }
+func (s *Service) Report() (Report, error) { return s.shape(s.src.Doctor()) }
 
 // Recheck re-runs the tool check and returns its report.
-func (s *Service) Recheck() (Report, error) { return shape(s.src.RecheckDoctor()) }
+func (s *Service) Recheck() (Report, error) { return s.shape(s.src.RecheckDoctor()) }
 
-// Install installs one tool with the engine's setup, then re-checks.
+// Install installs one tool, then re-checks. It uses the engine's setup, except
+// on Windows for tools the engine would install with apt (see windows.go).
 func (s *Service) Install(name string) (Report, error) {
 	if name == "" || strings.HasPrefix(name, "-") {
 		return Report{}, fmt.Errorf("invalid tool name %q", name)
+	}
+	if s.goos == "windows" {
+		return s.installWindows(name)
 	}
 	return s.setup(name)
 }
 
 // InstallAllCore installs every non-optional tool, then re-checks.
-func (s *Service) InstallAllCore() (Report, error) { return s.setup("--all-core") }
+func (s *Service) InstallAllCore() (Report, error) {
+	if s.goos == "windows" {
+		return s.installAllCoreWindows()
+	}
+	return s.setup("--all-core")
+}
 
 // setup runs `setup --yes arg`; a failed install still returns the fresh
 // report next to the error so the screen reflects what did get installed.
 func (s *Service) setup(arg string) (Report, error) {
-	serr := s.src.Setup([]string{"--yes", arg})
+	return s.recheckAfter(s.src.Setup([]string{"--yes", arg}))
+}
+
+// recheckAfter returns the fresh report, with the install's error first.
+func (s *Service) recheckAfter(installErr error) (Report, error) {
 	rep, err := s.Recheck()
-	if serr != nil {
-		return rep, serr
+	if installErr != nil {
+		return rep, installErr
 	}
 	return rep, err
 }
 
-func shape(d catalog.Doctor, err error) (Report, error) {
+func (s *Service) shape(d catalog.Doctor, err error) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
@@ -108,6 +134,9 @@ func shape(d catalog.Doctor, err error) (Report, error) {
 			if r.Guidance == "" {
 				r.Guidance = "Install " + t.Name + " and make sure it is on PATH."
 			}
+		}
+		if s.goos == "windows" && (r.Status == StatusMissing || r.Status == StatusError) {
+			s.windowsRow(&r)
 		}
 		rep.Rows = append(rep.Rows, r)
 	}

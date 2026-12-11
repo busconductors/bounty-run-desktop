@@ -2,7 +2,8 @@
   // One row per tool: status, version, path, what it affects and how to get it.
   import { sanitizeText } from '../monitor/text.js';
   import Button from '../ui/Button.svelte';
-  // oninstall(name) installs one tool; absent means no Install buttons.
+  // oninstall(name) installs one tool; absent means no Install buttons. A row's
+  // action is 'download' (it opens a page) or 'none' (Windows only).
   let { rows, busy = false, oninstall = undefined } = $props();
   const LABEL = { ok: 'OK', needs_path: 'Needs PATH', missing: 'Missing', error: 'Error' };
 </script>
@@ -21,8 +22,8 @@
         <td class="affects">{#each row.affects as id (id)}<span class="tag">{id}</span>{/each}</td>
         <td class="guide">{row.status === 'ok' ? '' : sanitizeText(row.guidance)}</td>
         <td class="act">
-          {#if oninstall && (row.status === 'missing' || row.status === 'error')}
-            <Button disabled={busy} onclick={() => oninstall(row.name)}>Install</Button>
+          {#if oninstall && row.action !== 'none' && (row.status === 'missing' || row.status === 'error')}
+            <Button disabled={busy} onclick={() => oninstall(row.name)}>{row.action === 'download' ? 'Download' : 'Install'}</Button>
           {/if}
         </td>
       </tr>

@@ -44,7 +44,8 @@
   }
 
   const hasCoreGap = $derived(
-    (report?.rows ?? []).some((r) => !r.optional && (r.status === 'missing' || r.status === 'error')),
+    // Rows with an action are not part of a bulk install.
+    (report?.rows ?? []).some((r) => !r.optional && !r.action && (r.status === 'missing' || r.status === 'error')),
   );
 
   run(() => api.report());

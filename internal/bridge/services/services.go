@@ -80,8 +80,8 @@ func (d *Doctor) Report() (doctor.Report, error) { return d.svc.Report() }
 // Recheck re-runs the toolchain check.
 func (d *Doctor) Recheck() (doctor.Report, error) { return d.svc.Recheck() }
 
-// Install installs one tool with the bundled engine's setup, then returns a
-// fresh report. On failure the error is returned (the report may still be set).
+// Install installs one tool (or, on Windows, may open its download page), then
+// returns a fresh report. On failure the error is returned (the report may still be set).
 func (d *Doctor) Install(name string) (doctor.Report, error) { return d.svc.Install(name) }
 
 // InstallAllCore installs every non-optional tool, then returns a fresh report.

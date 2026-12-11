@@ -143,6 +143,7 @@ func TestInstallRunsSetupThenRechecks(t *testing.T) {
 		return []byte(doctorJSON), nil
 	}})
 	s := New(cat)
+	s.goos = "linux"
 	if _, err := s.Install("whatweb"); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +175,9 @@ func TestInstallFailureStillRechecks(t *testing.T) {
 		}
 		return []byte(doctorJSON), nil
 	}})
-	rep, err := New(cat).Install("whatweb")
+	s := New(cat)
+	s.goos = "linux"
+	rep, err := s.Install("whatweb")
 	if err == nil || !strings.Contains(err.Error(), "no tty") || len(rep.Rows) == 0 {
 		t.Fatalf("err=%v rows=%d", err, len(rep.Rows))
 	}

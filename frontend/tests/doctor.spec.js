@@ -70,6 +70,25 @@ describe('Doctor', () => {
     expect(api.recheck).toHaveBeenCalledTimes(1);
   });
 
+  // Windows rows carry an action: a download page, or nothing to offer.
+  test('a download row says Download, a row with no method has no button', async () => {
+    const base = { version: '', path: '', optional: false, guidance: '', affects: [], status: 'missing' };
+    const rows = [{ ...base, name: 'whatweb', action: 'download' }, { ...base, name: 'smbclient', action: 'none' }];
+    const api = {
+      report: vi.fn(async () => ({ rows, missing: 2 })),
+      recheck: vi.fn(),
+      install: vi.fn(async () => ({ rows, missing: 2 })),
+      installAllCore: vi.fn(),
+    };
+    render(DoctorScreen, { api });
+    const row = await waitFor(() => document.querySelector('[data-tool="whatweb"]') ?? expect.fail('no row'));
+    expect(within(document.querySelector('[data-tool="smbclient"]')).queryByRole('button')).toBeNull();
+    // Nothing here can be installed in bulk.
+    expect(screen.queryByRole('button', { name: /install all core/i })).toBeNull();
+    await fireEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(api.install).toHaveBeenCalledWith('whatweb'));
+  });
+
   test('tool output is sanitized before display', async () => {
     const rows = [{ name: 'x', status: 'error', version: '1.0\u001b[31m.0\u200b', path: '/bin/\u202ex', optional: false, guidance: 'do\u200b it\u0000', affects: [] }];
     render(DoctorScreen, { api: { report: vi.fn(async () => ({ rows, missing: 0 })), recheck: vi.fn() } });
