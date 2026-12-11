@@ -1,5 +1,8 @@
 version: '3'
 
+includes:
+  windows: ./build/windows/Taskfile.yml
+
 vars:
   APP_NAME: bounty-runner
   # Dev override: if BOUNTY_ENGINE_DIR is set in the environment, use it as-is

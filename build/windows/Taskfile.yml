@@ -1,0 +1,54 @@
+version: '3'
+
+# Windows x64 builds, included by the root Taskfile as `windows:`. On a Windows
+# host `task windows:package` makes the installer. go-task runs these commands
+# in its own sh interpreter, on Windows too, so backslash paths stay inside
+# single quotes.
+
+tasks:
+  engine:
+    summary: Freeze the vendored engine into .engine\bounty-run (skipped when BOUNTY_ENGINE_DIR is set)
+    # PyInstaller does not cross-compile.
+    platforms: [windows]
+    cmds:
+      - cmd: |
+          set -eu
+          if [ -n "${BOUNTY_ENGINE_DIR:-}" ]; then
+            echo "BOUNTY_ENGINE_DIR is set ($BOUNTY_ENGINE_DIR) - dev override, skipping engine build."
+            exit 0
+          fi
+          py -3.12 -m venv '.task\venv'
+          '.task\venv\Scripts\pip' install -r 'third_party\bounty-run\requirements.txt' pyinstaller==6.22.3
+          '.task\venv\Scripts\pyinstaller' --noconfirm --clean --distpath .engine --workpath '.task\pyinstaller' 'third_party\bounty-run\packaging\bounty-run.spec'
+          # Not packaging/smoke_sidecar.py: it needs sh shims and an engine
+          # without the .exe suffix. This only checks that the freeze starts.
+          '.engine\bounty-run\bounty-run.exe' introspect version
+
+  build:
+    summary: Builds bin/bounty-runner.exe (also cross-builds from Linux)
+    deps: [':frontend:build']
+    vars:
+      INFO_TEMPLATE:
+        sh: echo "$(<build/windows/info.json.tmpl)"
+    cmds:
+      # wails3 reads the version from info.json, so it is written from VERSION.
+      - printf '%s\n' {{.INFO_TEMPLATE | replace "@VERSION@" .VERSION | shellQuote}} > build/windows/info.json
+      - wails3 generate syso -arch amd64 -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out wails_windows_amd64.syso
+      - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X github.com/busconductors/bounty-run-desktop/internal/version.Value={{.VERSION}}" -o bin/{{.APP_NAME}}.exe .
+
+  package:
+    summary: Builds bin/bounty-runner-amd64-installer.exe (NSIS, per user)
+    platforms: [windows]
+    deps: [engine, build]
+    preconditions:
+      # An override must be an absolute path: makensis resolves relative ones
+      # against the script's folder.
+      - sh: '[ -f "{{.ENGINE_DIR | toSlash}}/bounty-run.exe" ]'
+        msg: 'no engine at {{.ENGINE_DIR}}\bounty-run.exe: run `task windows:engine`, or set BOUNTY_ENGINE_DIR to a frozen engine directory'
+    cmds:
+      - wails3 generate webview2bootstrapper -dir build/windows/nsis
+      - >-
+        makensis '-DINFO_PRODUCTVERSION={{.VERSION}}'
+        '-DARG_WAILS_AMD64_BINARY={{.ROOT_DIR | fromSlash}}\bin\{{.APP_NAME}}.exe'
+        '-DARG_ENGINE_DIR={{.ENGINE_DIR | fromSlash}}'
+        build/windows/nsis/project.nsi
