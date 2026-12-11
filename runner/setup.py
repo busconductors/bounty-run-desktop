@@ -26,6 +26,23 @@ def _prereq(name: str) -> str | None:
     return shutil.which(name)
 
 
+def _go_missing_detail() -> str:
+    """Why a go install cannot run. The engine never installs Go itself."""
+    if sys.platform == "win32":  # WINDOWS-ONLY branch
+        return ("go not found; install Go (winget install --exact --id GoLang.Go), "
+                "make sure %USERPROFILE%\\go\\bin is on PATH, then open a new terminal "
+                "and run setup again")
+    return "go not found"
+
+
+def _path_hint(directory: str) -> str:
+    """How to put ``directory`` on PATH."""
+    if sys.platform == "win32":  # WINDOWS-ONLY branch; no setx, it can truncate PATH
+        return (f"add {directory} to your user PATH (Settings > Edit environment variables "
+                "for your account), then open a new terminal")
+    return f"add it to PATH (export PATH=\"$PATH:{directory}\")"
+
+
 def _result(name: str, outcome: str, method: str | None = None, detail: str = "") -> dict:
     return {"name": name, "outcome": outcome, "method": method, "detail": detail}
 
@@ -56,7 +73,7 @@ def _recheck(name: str, method: str) -> dict:
     if found:
         d = os.path.dirname(found)
         return _result(name, "installed_needs_path", method,
-                       f"installed to {d}; add it to PATH (export PATH=\"$PATH:{d}\")")
+                       f"installed to {d}; {_path_hint(d)}")
     return _result(name, "failed", method, "install finished but the tool is still not found")
 
 
@@ -90,7 +107,7 @@ def _plan(specs: list[introspect.ToolSpec]) -> tuple[list[dict], list[tuple[str,
         elif picked[0] == "manual":
             done.append(_result(spec.name, "manual", "manual", picked[1]))
         elif picked[0] == "go" and not _prereq("go"):
-            done.append(_result(spec.name, "failed", "go", "go not found"))
+            done.append(_result(spec.name, "failed", "go", _go_missing_detail()))
         else:
             pending.append((spec.name, picked[0], picked[1]))
     return done, pending
