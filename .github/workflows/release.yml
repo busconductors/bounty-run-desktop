@@ -92,8 +92,51 @@ jobs:
           path: release/*
           if-no-files-found: error
 
+  build-windows:
+    needs: guard
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install NSIS if the runner image lacks it
+        shell: pwsh
+        run: |
+          $dir = "${env:ProgramFiles(x86)}\NSIS"
+          if (-not (Test-Path "$dir\makensis.exe")) { choco install nsis -y --no-progress }
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Install go-task and wails3
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@latest
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Build the engine + app + installer
+        run: task windows:package
+      - name: Version-name the installer
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          mkdir -p release
+          cp bin/bounty-runner-amd64-installer.exe "release/bounty-runner-${version}-windows-amd64-installer.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows-amd64
+          path: release/*
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -114,7 +157,7 @@ jobs:
           version="$(tr -d '[:space:]' < VERSION)"
           tag="desktop-v${version}"
           (cd release && sha256sum -- * > SHA256SUMS)
-          printf 'Bounty Runner Desktop %s\n\nLinux .deb and .AppImage for amd64 and arm64.\nBinaries are unsigned.\n' "$version" > notes.md
+          printf 'Bounty Runner Desktop %s\n\nLinux .deb and .AppImage for amd64 and arm64.\nWindows x64 installer (experimental).\nBinaries are unsigned.\n' "$version" > notes.md
           gh release create "$tag" release/* \
             --target "$GITHUB_SHA" \
             --title "Bounty Runner Desktop $version" \
