@@ -23,7 +23,7 @@ func TestSuggestedToolDirs(t *testing.T) {
 	if want := []string{goBin, local}; !reflect.DeepEqual(got, want) {
 		t.Errorf("defaults = %v, want %v", got, want)
 	}
-	got = SuggestedToolDirs(env(map[string]string{"GOBIN": gobinEnv, "PATH": "/usr/bin:" + local + "/"}), home, []string{goBin})
+	got = SuggestedToolDirs(env(map[string]string{"GOBIN": gobinEnv, "PATH": "/usr/bin" + string(os.PathListSeparator) + local + "/"}), home, []string{goBin})
 	if want := []string{gobinEnv}; !reflect.DeepEqual(got, want) {
 		t.Errorf("filtered = %v, want %v", got, want)
 	}
