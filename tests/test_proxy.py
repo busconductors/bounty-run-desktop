@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import select
+import shlex
 import shutil
 import socket
 import socketserver
@@ -195,12 +196,9 @@ def test_shcheck_socks_supported():
     assert SOCKS.args_for("shcheck") == ["--proxy", "socks5://h:1080"]
 
 
-def test_cli_is_shell_quoted():
+def test_args_keep_metacharacter_password_in_one_argument():
     c = proxy.parse("http://u:a%27%3Bid@h:8080")  # password "a';id"
-    s = c.cli("curl")
-    import shlex
-    assert shlex.split(s) == ["--proxy", c.url]
-    assert "';id" not in s.replace("'\"'\"'", "")  # no raw unbalanced quote breakout
+    assert c.args_for("curl") == ["--proxy", c.url]
 
 
 # --------------------------------------------------------------------------- #
@@ -288,7 +286,7 @@ def test_headers_skipped_under_https_proxy_but_runs_under_socks(tmp_path):
              mock.patch.object(utils, "log"):
             http_headers.security_headers_scan("example.com", tmp_path, proxy=SOCKS)
     cmd = run2.call_args[0][0]
-    assert "--proxy socks5://h:1080" in cmd
+    assert "--proxy socks5://h:1080" in shlex.join(cmd)
     assert run2.call_args.kwargs["proxy"] is SOCKS
 
 
@@ -296,7 +294,7 @@ def test_supported_tools_get_flags(tmp_path):
     seen = []
 
     def fake_run(cmd, **kw):
-        seen.append((cmd, kw.get("proxy")))
+        seen.append((cmd if isinstance(cmd, str) else shlex.join(cmd), kw.get("proxy")))
         return ""
 
     wl = tmp_path / "wl.txt"
@@ -333,7 +331,7 @@ def test_sqlmap_gets_proxy_cred(tmp_path):
          mock.patch.object(utils, "have", return_value=True), \
          mock.patch.object(utils, "run", side_effect=lambda c, **kw: seen.append(c) or ""):
         param_scan.param_scan("e.com", tmp_path, proxy=HTTP)
-    assert "--proxy http://h:8080 --proxy-cred u:pw" in seen[0]
+    assert "--proxy http://h:8080 --proxy-cred u:pw" in shlex.join(seen[0])
 
 
 def test_origin_verification_skipped_under_proxy(tmp_path):
@@ -360,7 +358,7 @@ def test_origin_deep_verification_skipped_under_proxy(tmp_path):
 
     def fake_run(cmd, **kw):
         seen.append(cmd)
-        return json.dumps([{"name_value": "a.example.com"}]) if "crt.sh" in cmd else ""
+        return json.dumps([{"name_value": "a.example.com"}]) if "crt.sh" in shlex.join(cmd) else ""
 
     with mock.patch.object(utils, "run", side_effect=fake_run), \
          mock.patch.object(stages, "_cloudflare_ranges",
@@ -369,7 +367,7 @@ def test_origin_deep_verification_skipped_under_proxy(tmp_path):
          mock.patch.object(stages, "_canonical_name", side_effect=lambda h: h), \
          mock.patch.object(utils, "log"), mock.patch.object(utils, "warn"):
         rows = origin_deep.origin_deep("example.com", tmp_path, {}, proxy=HTTP)
-    assert len(seen) == 1 and "--proxy http://u:pw@h:8080" in seen[0]
+    assert len(seen) == 1 and "--proxy http://u:pw@h:8080" in shlex.join(seen[0])
     assert rows[0]["status"] == stages.UNVERIFIED_PROXY
 
 
@@ -383,7 +381,7 @@ def test_subs_sub_tools_without_proxy_support_skip_without_marking_stage(tmp_pat
         subdomains.passive_subfinder("example.com", tmp_path, proxy=HTTP)
     ms.assert_not_called()
     assert len(run.call_args_list) == 1
-    assert "-proxy http://u:pw@h:8080" in run.call_args[0][0]
+    assert "-proxy http://u:pw@h:8080" in shlex.join(run.call_args[0][0])
 
 
 # --------------------------------------------------------------------------- #
@@ -624,7 +622,8 @@ def test_live_curl_via_utils_run_goes_through_socks(web, ev):
     try:
         c = proxy.parse(f"socks5h://alice:pa%3Ass@127.0.0.1:{srv.server_address[1]}")
         url = f"http://localhost:{web.server_address[1]}/"
-        out = utils.run(f"curl -sS --max-time 10{c.cli('curl')} {url}", timeout=30, proxy=c)
+        out = utils.run(["curl", "-sS", "--max-time", "10", *c.args_for("curl"), url],
+                        timeout=30, proxy=c)
     finally:
         srv.shutdown()
     assert out == "hello-through-proxy"

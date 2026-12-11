@@ -11,17 +11,15 @@ from __future__ import annotations
 import json
 import os
 import re
-import select
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import time
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, headi_scan, paths, stage_registry
+from . import __version__, headi_scan, paths, proctree, stage_registry
 from .http_headers import SHCHECK
 
 SCHEMA = 2
@@ -180,52 +178,56 @@ def probe_known_dirs(name: str, dirs: list[str]) -> str | None:
     return None
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
+def _drain_capped(stream, chunks: list[bytes], failed: threading.Event) -> None:
+    """Read ``stream`` up to the output cap, then close it. Runs on its own thread,
+    which owns the pipe: closing it under a blocked read is not safe."""
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+        size = 0
+        while size < PROBE_OUTPUT_CAP:
+            data = os.read(stream.fileno(), 8192)
+            if not data:
+                break
+            chunks.append(data)
+            size += len(data)
+    except (OSError, ValueError):
+        failed.set()
+    finally:
+        stream.close()
 
 
 def _probe_output(argv: list[str]) -> str | None:
     """Run ``argv`` sandboxed; return its (capped) output or None on timeout/failure."""
     sandbox = tempfile.mkdtemp(prefix="br-probe-")
     os.chmod(sandbox, 0o500)  # an empty, read-only cwd cannot receive stray files
-    proc = None
+    proc = reader = None
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, cwd=sandbox, env=paths.child_env(),
-                                start_new_session=True)
-        deadline = time.monotonic() + PROBE_TIMEOUT_S
+                                **proctree.group_kwargs())
         chunks: list[bytes] = []
-        size = 0
-        fd = proc.stdout.fileno()
-        timed_out = False
-        while size < PROBE_OUTPUT_CAP:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                timed_out = True
-                break
-            ready, _, _ = select.select([fd], [], [], left)
-            if not ready:
-                timed_out = True
-                break
-            data = os.read(fd, 8192)
-            if not data:
-                break
-            chunks.append(data)
-            size += len(data)
-        return None if timed_out else b"".join(chunks).decode("utf-8", "replace")
+        failed = threading.Event()
+        # A thread, not select(): Windows can only select() on sockets.
+        reader = threading.Thread(target=_drain_capped, args=(proc.stdout, chunks, failed),
+                                  daemon=True)
+        reader.start()
+        reader.join(PROBE_TIMEOUT_S)
+        if reader.is_alive() or failed.is_set():
+            return None
+        return b"".join(chunks).decode("utf-8", "replace")
     except OSError:
         return None
     finally:
         if proc is not None:
-            _kill_group(proc)  # also reaps any child the tool left behind
-            proc.stdout.close()
+            proctree.kill_tree(proc, proctree.SIGKILL)  # also reaps any child the tool left behind
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
+            reader_started = reader is not None and reader.ident is not None
+            if reader_started:
+                reader.join(2)  # EOF once the tree is gone
+            else:
+                proc.stdout.close()
         os.chmod(sandbox, 0o700)
         shutil.rmtree(sandbox, ignore_errors=True)
 

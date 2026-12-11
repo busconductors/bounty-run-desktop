@@ -1,7 +1,7 @@
 """Engine paths: data root, bundled resources and the shcheck command when frozen."""
 import contextlib
+import ctypes
 import io
-import shlex
 import subprocess
 import sys
 from contextlib import ExitStack
@@ -55,16 +55,15 @@ def test_resource_frozen_uses_meipass(monkeypatch, tmp_path):
     assert paths.resource("assets/x") == REPO / "assets" / "x"
 
 
-def test_shcheck_command_unfrozen_unchanged(monkeypatch):
+def test_shcheck_argv_unfrozen_unchanged(monkeypatch):
     monkeypatch.delattr(sys, "frozen", raising=False)
-    assert paths.shcheck_command() == f"python3 {REPO / 'runner' / 'vendor' / 'shcheck.py'}"
+    assert paths.shcheck_argv() == ["python3", str(REPO / "runner" / "vendor" / "shcheck.py")]
 
 
-def test_shcheck_command_frozen_uses_executable(monkeypatch):
+def test_shcheck_argv_frozen_uses_executable(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", "/opt/My App/bounty-run")
-    cmd = paths.shcheck_command()
-    assert shlex.split(cmd) == ["/opt/My App/bounty-run", "_shcheck"]
+    assert paths.shcheck_argv() == ["/opt/My App/bounty-run", "_shcheck"]
 
 
 def test_shcheck_dispatch_only_when_frozen():
@@ -166,3 +165,26 @@ def test_wafw00f_socks_probe_uses_child_env_when_frozen(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert cli._wafw00f_has_socks() is True
     assert seen["env"]["LD_LIBRARY_PATH"] == "/orig"
+
+
+def test_default_wordlist_per_platform(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    assert paths.default_wordlist() == "/usr/share/wordlists/dirb/common.txt"
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert paths.default_wordlist() == str(tmp_path / "bounty-run" / "wordlists" / "common.txt")
+
+
+def test_dll_search_path_is_reset_only_for_frozen_windows(monkeypatch):
+    windll = mock.MagicMock()
+    monkeypatch.setattr(ctypes, "windll", windll, raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    paths.child_env({})
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "frozen", False)
+    paths.child_env({})
+    assert not windll.mock_calls
+    monkeypatch.setattr(sys, "frozen", True)
+    paths.child_env({})
+    windll.kernel32.SetDllDirectoryW.assert_called_once_with(None)
