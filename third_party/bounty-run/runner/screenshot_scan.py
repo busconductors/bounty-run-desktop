@@ -16,10 +16,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from runner import events, evidence, stages, utils
+from runner import events, evidence, paths, stages, utils
 from runner.stages import _host_allowed, _resolve
 
 VIEWPORT = {"width": 1366, "height": 768}
@@ -113,11 +114,22 @@ def _load_playwright():
     return async_api
 
 
+def _windows_browser_paths() -> list[str]:
+    """WINDOWS-ONLY: standard Chrome and Edge installs, which are not on PATH."""
+    roots = [os.environ.get(v, "") for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+    return [os.path.join(root, *parts)
+            for parts in (("Google", "Chrome", "Application", "chrome.exe"),
+                          ("Microsoft", "Edge", "Application", "msedge.exe"))
+            for root in roots if root]
+
+
 def _find_chromium() -> str | None:
     for name in CHROMIUM_BINARIES:
         path = shutil.which(name)
         if path:
             return path
+    if sys.platform == "win32":  # WINDOWS-ONLY branch
+        return next((p for p in _windows_browser_paths() if os.path.isfile(p)), None)
     return None
 
 
@@ -174,7 +186,8 @@ def _chromium_argv(binary: str, url: str, path: Path, proxy_cfg, full_page: bool
     argv = [binary, "--headless", "--disable-gpu", "--hide-scrollbars",
             "--ignore-certificate-errors", f"--window-size={VIEWPORT['width']},{VIEWPORT['height']}",
             f"--virtual-time-budget={SETTLE_MS}", f"--screenshot={path}"]
-    if os.geteuid() == 0:        # chromium refuses to start as root otherwise
+    # chromium refuses to start as root otherwise; Windows has no geteuid
+    if sys.platform != "win32" and os.geteuid() == 0:
         argv.append("--no-sandbox")
     if proxy_cfg is not None:
         argv.append(f"--proxy-server={proxy_cfg.url_nocreds}")
@@ -203,6 +216,7 @@ def screenshot_scan(target: str, outdir: Path, rows=None, *, max_hosts: int = 20
                     extra_urls: list[str] | None = None) -> list[dict]:
     """Screenshot live web endpoints; one ``info`` finding per capture."""
     utils.log("web screenshots")
+    paths.reset_dll_search_path()  # the browser is not started through child_env
     pw_mod = _load_playwright()
     chromium = _find_chromium()
     if pw_mod is None and chromium is None:

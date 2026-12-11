@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import shlex
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -83,12 +82,10 @@ def passive_subfinder(target: str, outdir: Path, proxy=None) -> set[str]:
         utils.warn("subfinder not found — skipping")
         return set()
     sub_out = Path(outdir) / "subfinder.txt"
-    cmd = (
-        f"subfinder -d {shlex.quote(target)} -all -silent -duc "
-        f"-timeout 60 -max-time 5 -o {shlex.quote(str(sub_out))}"
-    )
+    cmd = ["subfinder", "-d", target, "-all", "-silent", "-duc",
+           "-timeout", "60", "-max-time", "5", "-o", str(sub_out)]
     if proxy is not None:
-        cmd += proxy.cli("subfinder")
+        cmd += proxy.args_for("subfinder") or []
     txt = utils.run(cmd, timeout=360, **proxymod.run_kw(proxy))
     found = _collect(txt, target)
     if not found and sub_out.exists():
@@ -111,12 +108,10 @@ def passive_amass(target: str, outdir: Path, proxy=None) -> set[str]:
     if not proxymod.gate(proxy, "amass", mark=False):
         return set()
     amass_dir = Path(outdir) / "amass"
-    qt = shlex.quote(target)
-    qd = shlex.quote(str(amass_dir))
-    cmd = (
-        f"amass enum -d {qt} -timeout 5 -dir {qd} && "
-        f"amass subs -names -d {qt} -dir {qd}"
-    )
+    cmd = [  # chained like ``&&``
+        ["amass", "enum", "-d", target, "-timeout", "5", "-dir", str(amass_dir)],
+        ["amass", "subs", "-names", "-d", target, "-dir", str(amass_dir)],
+    ]
     txt = utils.run(cmd, outfile=str(Path(outdir) / "amass.txt"), timeout=300,
                     **proxymod.run_kw(proxy))
     return _collect(txt, target)
@@ -129,7 +124,7 @@ def passive_findomain(target: str, outdir: Path, proxy=None) -> set[str]:
         return set()
     if not proxymod.gate(proxy, "findomain", mark=False):
         return set()
-    cmd = f"findomain -t {shlex.quote(target)} -q"
+    cmd = ["findomain", "-t", target, "-q"]
     txt = utils.run(cmd, outfile=str(Path(outdir) / "findomain.txt"), timeout=180)
     return _collect(txt, target)
 
@@ -266,15 +261,14 @@ def resolve(names, outdir: Path, target: str, resolvers, rate: int = 500) -> Res
     outdir = Path(outdir)
     all_file = outdir / "subdomains_all.txt"
     all_file.write_text("\n".join(names) + "\n")
-    r = f"-r {shlex.quote(str(resolvers))} " if resolvers else ""
-    qin = shlex.quote(str(all_file))
+    r = ["-r", str(resolvers)] if resolvers else []
+    qin = str(all_file)
 
     # Pass 1: A/AAAA/CNAME resolution.
     resolved_jsonl = outdir / "subs_resolved.jsonl"
-    cmd = (
-        f"dnsx -l {qin} -a -aaaa -cname -j -or {r}-t 100 -rl {int(rate)} "
-        f"-retry 2 -silent -o {shlex.quote(str(resolved_jsonl))}"
-    )
+    cmd = ["dnsx", "-l", qin, "-a", "-aaaa", "-cname", "-j", "-or", *r,
+           "-t", "100", "-rl", str(int(rate)), "-retry", "2", "-silent",
+           "-o", str(resolved_jsonl)]
     txt = utils.run(cmd, timeout=600)
     for line in (txt or "").splitlines():
         line = line.strip()
@@ -295,10 +289,8 @@ def resolve(names, outdir: Path, target: str, resolvers, rate: int = 500) -> Res
 
     # Pass 2: dangling CNAMEs (CNAME present, final rcode NXDOMAIN/SERVFAIL).
     dangling_jsonl = outdir / "subs_dangling.jsonl"
-    cmd2 = (
-        f"dnsx -l {qin} -cname -rc nxdomain,servfail -j -or {r}"
-        f"-silent -o {shlex.quote(str(dangling_jsonl))}"
-    )
+    cmd2 = ["dnsx", "-l", qin, "-cname", "-rc", "nxdomain,servfail", "-j", "-or", *r,
+            "-silent", "-o", str(dangling_jsonl)]
     txt2 = utils.run(cmd2, timeout=600)
     for line in (txt2 or "").splitlines():
         line = line.strip()

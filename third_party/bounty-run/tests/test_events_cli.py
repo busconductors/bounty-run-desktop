@@ -17,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from runner import (  # noqa: E402
+    __version__,
     api_endpoints,
     cli,
     dork_scan,
@@ -107,7 +108,7 @@ def run_cli(extra=(), overrides=None):
             exc = e
         finally:
             events.reset()
-    out = buf.getvalue().replace(tmp, "<OUT>")
+    out = buf.getvalue().replace(tmp, "<OUT>").replace(__version__, "<VERSION>")
     return rc, out, tmpdir, exc
 
 
