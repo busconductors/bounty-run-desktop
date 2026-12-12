@@ -4,11 +4,33 @@ on:
   push:
     branches: [master]
   pull_request:
+  # Called by release.yml so a release cannot be cut from a red commit.
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+      - run: npm run lint:tokens
+      - run: npm run build
+
   test-linux:
     runs-on: ubuntu-24.04
     steps:
@@ -29,6 +51,10 @@ jobs:
           go install github.com/go-task/task/v3/cmd/task@latest
           go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      # The root module only: third_party/bounty-run/{core,tui} are separate
+      # modules, so ./... does not reach the vendored engine.
+      - name: Vet the app
+        run: go vet ./...
       - name: Run Go tests
         run: go test ./...
 
@@ -55,5 +81,9 @@ jobs:
           go install github.com/go-task/task/v3/cmd/task@latest
           go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      # The root module only: third_party/bounty-run/{core,tui} are separate
+      # modules, so ./... does not reach the vendored engine.
+      - name: Vet the app
+        run: go vet ./...
       - name: Run Go tests
         run: go test ./...
