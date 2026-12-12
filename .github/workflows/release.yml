@@ -33,9 +33,18 @@ jobs:
             exit 1
           fi
           echo "release $tag is new; proceeding"
+      - name: Require a CHANGELOG section for this version
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          awk -v h="## [$version]" 'index($0, h) == 1 { f = 1; next } /^## \[/ { f = 0 } f' CHANGELOG.md | grep -q '[^[:space:]]' \
+            || { echo "::error::CHANGELOG.md has no non-empty '## [$version]' section"; exit 1; }
+
+  # The full CI suite must be green before anything is built.
+  test:
+    uses: ./.github/workflows/ci.yml
 
   build:
-    needs: guard
+    needs: [guard, test]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -93,7 +102,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
-    needs: guard
+    needs: [guard, test]
     runs-on: windows-2025
     defaults:
       run:
@@ -157,7 +166,16 @@ jobs:
           version="$(tr -d '[:space:]' < VERSION)"
           tag="desktop-v${version}"
           (cd release && sha256sum -- * > SHA256SUMS)
-          printf 'Bounty Runner Desktop %s\n\nLinux .deb and .AppImage for amd64 and arm64.\nWindows x64 installer (experimental).\nBinaries are unsigned.\n' "$version" > notes.md
+          # Notes are the CHANGELOG.md section for this version, whatever date
+          # text follows its heading (an unreleased entry says "Unreleased").
+          awk -v h="## [$version]" 'index($0, h) == 1 { f = 1; next } /^## \[/ { f = 0 } f' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no non-empty '## [$version]' section"
+            exit 1
+          fi
+          engine="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' third_party/bounty-run/runner/__init__.py)"
+          test -n "$engine"
+          printf '\n---\nBundled engine: %s. Binaries are unsigned. The Windows x64 installer is experimental.\n' "$engine" >> notes.md
           gh release create "$tag" release/* \
             --target "$GITHUB_SHA" \
             --title "Bounty Runner Desktop $version" \
