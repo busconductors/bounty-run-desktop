@@ -1,0 +1,35 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Root module only. third_party/bounty-run/{core,tui} are their own modules
+  # inside the vendored subtree; Dependabot only scans the directories listed
+  # here, so the subtree is left to the upstream repo.
+  - package-ecosystem: gomod
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns: ["*"]
+    ignore:
+      # Pinned in lockstep with the Wails CLI and @wailsio/runtime; bump by hand.
+      - dependency-name: "github.com/wailsapp/wails/v3"
+      - dependency-name: "github.com/wailsapp/go-webview2"
+
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      # Must match the wails3 version; bump by hand together with go.mod.
+      - dependency-name: "@wailsio/runtime"
