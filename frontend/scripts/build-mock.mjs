@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = join(FRONTEND, '..', '..');
+const REPO = join(FRONTEND, '..', 'third_party', 'bounty-run');
 const FIXTURE = join(REPO, 'tui/internal/ui/testdata/full_run.jsonl');
 const STYLESHEET = join(FRONTEND, 'mock/monitor.css');
 const OUTPUT = join(FRONTEND, 'mock/monitor.html');
