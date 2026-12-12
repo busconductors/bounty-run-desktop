@@ -37,6 +37,9 @@ credentials*
 
 # Local plan/review scratch (never committed)
 .superpowers/
+.claude/
+.gstack/
+research_notes/
 docs/superpowers/
 plans/
 third_party/*/.git
